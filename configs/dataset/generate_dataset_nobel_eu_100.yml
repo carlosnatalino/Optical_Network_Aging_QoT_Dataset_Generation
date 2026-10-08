@@ -1,0 +1,10 @@
+seed: 0
+topology_name: nobel-eu
+num_episodes_bol_saturation: 10
+num_episodes_bol_capture: 200
+num_episodes_aging_saturation: 50
+num_episodes_aging_capture: 200
+load: 100
+episode_length: 1000
+aging_interval: 100
+aging_cycles: 1

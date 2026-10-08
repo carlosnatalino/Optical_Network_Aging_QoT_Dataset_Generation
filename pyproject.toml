@@ -1,0 +1,67 @@
+[project]
+name = "tnsm-domainshift"
+version = "0.1.0"
+description = "QoT datasets of an aging optical network (TNSM 2026 domain-shift study), built on optical-networking-gym"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+keywords = ["optical networks", "quality of transmission", "network aging", "domain shift", "dataset"]
+authors = [
+    { name = "Carlos Natalino", email = "6130746+carlosnatalino@users.noreply.github.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "h5netcdf>=1.8.1",
+    "h5py>=3.16.0",
+    "numpy>=2.5.3",
+    "optical-networking-gym",
+    "pydantic>=2.13.5",
+    "pyyaml>=6.0.3",
+    "xarray>=2026.9.0",
+]
+
+[project.scripts]
+tnsm-domainshift = "tnsm_domainshift.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12.23,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+# Pinned to an exact commit so that newer gym versions cannot change the
+# generated datasets. Bump with: edit `rev`, then
+# `uv lock --upgrade-package optical-networking-gym`.
+optical-networking-gym = { git = "https://github.com/carlosnatalino/optical-networking-gym", rev = "faa6f98a6535d43a532e2b80d6d7053b18dfb89f" }
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.0",
+    "pytest>=9.1.1",
+    "ruff>=0.16.10",
+    "types-pyyaml>=6.0.12.20260906",
+]
+notebook = [
+    "ipykernel>=7.4.0",
+    "jupyterlab>=4.6.4",
+    "matplotlib>=3.11.2",
+    "nbconvert>=7.17.1",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+# Line length is the formatter's job; long strings and the SCHEMA table are fine.
+ignore = ["E501"]
+
+[tool.mypy]
+files = ["src"]
+python_version = "3.14"
+ignore_missing_imports = true
+check_untyped_defs = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--import-mode=importlib"

@@ -1,0 +1,11 @@
+# Tiny run for tests and quick checks (about 7,000 arrivals).
+seed: 0
+topology_name: nobel-eu
+num_episodes_bol_saturation: 2
+num_episodes_bol_capture: 13
+num_episodes_aging_saturation: 2
+num_episodes_aging_capture: 13
+load: 140
+episode_length: 100
+aging_interval: 10
+aging_cycles: 2

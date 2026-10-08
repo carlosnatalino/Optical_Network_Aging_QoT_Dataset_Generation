@@ -1,1 +1,23 @@
-related-projects/
+# --- Local environment ---
+# Environment files hold local settings and secrets; only *.example templates are tracked.
+.env
+.env.*
+!.env*.example
+
+# --- Python ---
+venv/
+.venv/
+.venv*/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# --- OS / editor ---
+.DS_Store
+
+# --- Generated data ---
+data/
