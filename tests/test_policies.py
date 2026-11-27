@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from optical_networking_gym.envs import OpticalEnv
 
-from tnsm_domainshift.policies import (
+from qot_aging.policies import (
     first_fit_best_modulation,
     random_available_path,
     shortest_available_path,

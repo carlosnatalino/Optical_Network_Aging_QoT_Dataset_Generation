@@ -219,7 +219,7 @@ def _global_attrs(
         "id": cfg.file_stem,
         "product_version": __version__,
         "date_created": created,
-        "history": f"{created} created by tnsm-domainshift {__version__} (generate)",
+        "history": f"{created} created by qot-aging {__version__} (generate)",
         "source": "simulation with optical-networking-gym",
         "run_status": status,
         "total_arrivals": total_arrivals,

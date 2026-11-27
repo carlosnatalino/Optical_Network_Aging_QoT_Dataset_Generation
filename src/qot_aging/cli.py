@@ -1,4 +1,4 @@
-"""Command line: ``tnsm-domainshift generate`` and ``tnsm-domainshift calibrate``.
+"""Command line: ``qot-aging generate`` and ``qot-aging calibrate``.
 
 Values from ``--config`` files are overridden by the options given on the
 command line.
@@ -63,7 +63,7 @@ _RUN_OPTIONS = {"command", "config", "workers", "log_level"}
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="tnsm-domainshift", description=__doc__)
+    parser = argparse.ArgumentParser(prog="qot-aging", description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     generate = subparsers.add_parser("generate", help="generate aged-network QoT datasets")

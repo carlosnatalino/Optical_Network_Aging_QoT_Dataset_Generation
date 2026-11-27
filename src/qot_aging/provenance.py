@@ -67,7 +67,7 @@ def utc_now() -> str:
 
 def software_attrs() -> dict[str, str]:
     return {
-        "software_tnsm_domainshift": package_version("tnsm-domainshift"),
+        "software_qot_aging": package_version("qot-aging"),
         "software_optical_networking_gym": package_version(GYM_DISTRIBUTION),
         "software_optical_networking_gym_commit": gym_commit(),
         "software_python": platform.python_version(),

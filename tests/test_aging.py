@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from optical_networking_gym.envs import OpticalEnv
 
-from tnsm_domainshift.aging import KIND_ATTENUATION, KIND_NOISE_FIGURE, AgingModel
+from qot_aging.aging import KIND_ATTENUATION, KIND_NOISE_FIGURE, AgingModel
 
 from .conftest import make_env
 

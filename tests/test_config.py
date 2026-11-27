@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from tnsm_domainshift.cli import _overrides, build_parser
-from tnsm_domainshift.config import CalibrationConfig, DatasetConfig, load_config
+from qot_aging.cli import _overrides, build_parser
+from qot_aging.config import CalibrationConfig, DatasetConfig, load_config
 
 from .conftest import CONFIG_DIR, SMOKE_CONFIG
 

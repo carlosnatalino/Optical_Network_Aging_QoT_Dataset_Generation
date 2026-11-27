@@ -3,9 +3,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from tnsm_domainshift.features import SampleRecorder
-from tnsm_domainshift.network import node_degrees
-from tnsm_domainshift.policies import shortest_available_path
+from qot_aging.features import SampleRecorder
+from qot_aging.network import node_degrees
+from qot_aging.policies import shortest_available_path
 
 from .conftest import advance, make_env
 

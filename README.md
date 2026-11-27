@@ -1,7 +1,8 @@
-# TNSM 2026: domain shift in an aging optical network
+# QoT dataset for concept drift in ageing optical network 
 
-QoT datasets of a dynamic optical network whose fibre spans age. A run serves a
-continuous stream of lightpath requests:
+QoT datasets generation tool for lightpath provisioning in time-varying optical network. 
+Over the lifetime fibre spans age.
+Dataset generation run serves a continuous stream of lightpath requests:
 - at the beginning of life (BoL);
 - during and after successive aging phases, in which the fibre loss and the amplifier noise figure of random spans increase.
 
@@ -20,14 +21,13 @@ uv run pytest           # tests (about 30 s)
 ```
 
 optical-networking-gym is pinned to an exact commit, 0.4.0 `faa6f98`, in
-`pyproject.toml` (`[tool.uv.sources]`) and `uv.lock`, so newer versions of the gym
-cannot change the datasets. To move the pin, edit `rev` and run
+`pyproject.toml` (`[tool.uv.sources]`) and `uv.lock`, so newer versions of the gym cannot change the datasets. To move the pin, edit `rev` and run
 `uv lock --upgrade-package optical-networking-gym`.
 
 ## Generating datasets
 
 ```bash
-uv run tnsm-domainshift generate --config configs/dataset/generate_dataset_nobel_eu_140.yml
+uv run qot-aging generate --config configs/dataset/generate_dataset_nobel_eu_140.yml
 ```
 
 `configs/dataset/` holds the configurations of the study:
@@ -38,11 +38,11 @@ uv run tnsm-domainshift generate --config configs/dataset/generate_dataset_nobel
 Several configurations can run in parallel:
 
 ```bash
-uv run tnsm-domainshift generate --workers 4 --config configs/dataset/generate_dataset_nobel_eu_*.yml
+uv run qot-aging generate --workers 4 --config configs/dataset/generate_dataset_nobel_eu_*.yml
 ```
 
 Command-line options override the file: `-t`, `-l`, `-s`, `-esb`, `-eb`, `-esa`,
-`-ea`, `-ai`, `-ac`, … (see `uv run tnsm-domainshift generate --help`). Each run
+`-ea`, `-ai`, `-ac`, … (see `uv run qot-aging generate --help`). Each run
 writes a single netCDF-4 file to `data/datasets/`, named
 `<topology>_<load>_<bol sat>_<bol capture>_<aging sat>_<aging capture>_ai<interval>_c<cycles>_seed<seed>.nc`.
 
@@ -86,7 +86,7 @@ configuration `seed`, so runs are reproducible.
 - closed-form GN model with the EGN correction and the cross-channel interference of the established lightpaths
 
 All parameters, including the aging ranges, are configuration keys (see
-`src/tnsm_domainshift/config.py`).
+`src/qot_aging/config.py`).
 
 ## Load calibration
 
@@ -99,17 +99,17 @@ the loads of a study:
 It prints the table and writes it as CSV to `data/calibration/`:
 
 ```bash
-uv run tnsm-domainshift calibrate -t nobel-eu  -l 140 -s 1000 -ai 10 -esb 10 -eb 1 -ea 1 -na 60
-uv run tnsm-domainshift calibrate -t nobel-eu  -l 180 -s 1000 -ai 10 -esb 10 -eb 1 -ea 1 -na 60
-uv run tnsm-domainshift calibrate -t nobel-eu  -l 100 -s 1000 -ai 10 -esb 10 -eb 1 -ea 1 -na 60
-uv run tnsm-domainshift calibrate -t germany50 -l 500 -s 1000 -ai 10 -esb 10 -eb 1 -ea 1 -na 60
-uv run tnsm-domainshift calibrate -t germany50 -l 450 -s 1000 -ai 10 -esb 10 -eb 1 -ea 1 -na 60
-uv run tnsm-domainshift calibrate -t germany50 -l 550 -s 1000 -ai 10 -esb 10 -eb 1 -ea 1 -na 60
+uv run qot-aging calibrate -t nobel-eu  -l 140 -s 1000 -ai 10 -esb 10 -eb 1 -ea 1 -na 60
+uv run qot-aging calibrate -t nobel-eu  -l 180 -s 1000 -ai 10 -esb 10 -eb 1 -ea 1 -na 60
+uv run qot-aging calibrate -t nobel-eu  -l 100 -s 1000 -ai 10 -esb 10 -eb 1 -ea 1 -na 60
+uv run qot-aging calibrate -t germany50 -l 500 -s 1000 -ai 10 -esb 10 -eb 1 -ea 1 -na 60
+uv run qot-aging calibrate -t germany50 -l 450 -s 1000 -ai 10 -esb 10 -eb 1 -ea 1 -na 60
+uv run qot-aging calibrate -t germany50 -l 550 -s 1000 -ai 10 -esb 10 -eb 1 -ea 1 -na 60
 # aging rate +-20 %
-uv run tnsm-domainshift calibrate -t nobel-eu  -l 140 -s 1000 -ai 8  -esb 10 -eb 1 -ea 1 -na 60
-uv run tnsm-domainshift calibrate -t nobel-eu  -l 140 -s 1000 -ai 12 -esb 10 -eb 1 -ea 1 -na 60
-uv run tnsm-domainshift calibrate -t germany50 -l 500 -s 1000 -ai 8  -esb 10 -eb 1 -ea 1 -na 60
-uv run tnsm-domainshift calibrate -t germany50 -l 500 -s 1000 -ai 12 -esb 10 -eb 1 -ea 1 -na 60
+uv run qot-aging calibrate -t nobel-eu  -l 140 -s 1000 -ai 8  -esb 10 -eb 1 -ea 1 -na 60
+uv run qot-aging calibrate -t nobel-eu  -l 140 -s 1000 -ai 12 -esb 10 -eb 1 -ea 1 -na 60
+uv run qot-aging calibrate -t germany50 -l 500 -s 1000 -ai 8  -esb 10 -eb 1 -ea 1 -na 60
+uv run qot-aging calibrate -t germany50 -l 500 -s 1000 -ai 12 -esb 10 -eb 1 -ea 1 -na 60
 ```
 
 `blocking_ratio` is the ratio of blocked requests to arrivals in each cycle.
@@ -126,7 +126,7 @@ Open a file with `xarray.open_dataset(path)`. Everything is in the file:
 |---|---|
 | `sample` | Every accepted lightpath of the run, in time order, recorded right before it was provisioned. See the variables below. |
 | `blocked` | Every blocked request: request index, arrival time, episode, phase, cycle, endpoints, bit rate, reason (resources or QoT), established lightpaths. Together with the samples, every arrival is in the file once. |
-| `copropagating` | CF contiguous ragged array of the established channels on the sample's route. One row per channel and per shared link, from the source. The rows of sample `i` are `offsets[i]:offsets[i+1]`, with `offsets = [0, *cumsum(copropagating_count)]` (`tnsm_domainshift.dataset.copropagating_offsets`). |
+| `copropagating` | CF contiguous ragged array of the established channels on the sample's route. One row per channel and per shared link, from the source. The rows of sample `i` are `offsets[i]:offsets[i+1]`, with `offsets = [0, *cumsum(copropagating_count)]` (`qot_aging.dataset.copropagating_offsets`). |
 | `cycle` | Network state during the capture phase of each cycle (static): `span_attenuation_db_per_km` and `span_noise_figure_db`. `ds.span_noise_figure_db.sel(cycle=ds.sample_cycle)` gives the network of every sample outside the aging phases. During an aging phase the network changes at every aging event; replay `aging_event` up to the sample's `request_index` to get it. |
 | `node`, `link`, `span`, `path`, `modulation` | The network: degrees and coordinates; link endpoints, length and spans; span lengths; the k-shortest paths (nodes and links); format efficiency and threshold. |
 | `aging_event` | Every aging event: request index, cycle, kind (fibre loss or amplifier NF), span, value before and after, and whether it was applied. |
@@ -183,7 +183,7 @@ uv run --group notebook jupyter nbconvert --to notebook --execute --inplace note
 ```text
 configs/dataset/      run configurations
 notebooks/            dataset exploration notebook
-src/tnsm_domainshift/ config, network, policies, aging, runner, features, dataset, generate, calibrate, cli
+src/qot_aging/ config, network, policies, aging, runner, features, dataset, generate, calibrate, cli
 tests/                pytest suite
 data/                 outputs (not versioned)
 ```
@@ -191,3 +191,11 @@ data/                 outputs (not versioned)
 ## License
 
 GPL-3.0-or-later, as optical-networking-gym. See `LICENSE`.
+
+
+## Development
+uv sync --group dev
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
+uv run pytest

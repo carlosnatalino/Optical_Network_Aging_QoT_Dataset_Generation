@@ -9,8 +9,8 @@ import numpy as np
 import pytest
 import xarray as xr
 
-from tnsm_domainshift.cli import main
-from tnsm_domainshift.dataset import SCHEMA, copropagating_offsets
+from qot_aging.cli import main
+from qot_aging.dataset import SCHEMA, copropagating_offsets
 
 from .conftest import SMOKE_CONFIG
 

@@ -1,11 +1,11 @@
 [project]
-name = "tnsm-domainshift"
+name = "qot-aging"
 version = "0.1.0"
-description = "QoT datasets of an aging optical network (TNSM 2026 domain-shift study), built on optical-networking-gym"
+description = "Generator for QoT datasets of an aging optical network, built on optical-networking-gym"
 readme = "README.md"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
-keywords = ["optical networks", "quality of transmission", "network aging", "domain shift", "dataset"]
+keywords = ["optical networks", "quality of transmission", "network aging", "concept drift", "dataset"]
 authors = [
     { name = "Carlos Natalino", email = "6130746+carlosnatalino@users.noreply.github.com" }
 ]
@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [project.scripts]
-tnsm-domainshift = "tnsm_domainshift.cli:main"
+qot-aging = "qot_aging.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.12.23,<0.13.0"]

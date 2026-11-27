@@ -6,9 +6,9 @@ from typing import Any
 import pytest
 from optical_networking_gym.envs import OpticalEnv
 
-from tnsm_domainshift.config import DatasetConfig
-from tnsm_domainshift.network import build_env
-from tnsm_domainshift.policies import shortest_available_path
+from qot_aging.config import DatasetConfig
+from qot_aging.network import build_env
+from qot_aging.policies import shortest_available_path
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_DIR = ROOT / "configs" / "dataset"
