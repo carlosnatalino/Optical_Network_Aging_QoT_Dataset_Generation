@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 from optical_networking_gym.envs import OpticalEnv
 
-from .policies import Decision
+from .policies import RMSADecision
 
 # Column name -> array typecode ("b" int8, "h" int16, "i" int32, "q" int64,
 # "f" float32, "d" float64).
@@ -102,7 +102,7 @@ class SampleRecorder:
     def record(
         self,
         env: OpticalEnv,
-        decision: Decision,
+        decision: RMSADecision,
         *,
         cycle: int,
         episode: int,
@@ -114,7 +114,10 @@ class SampleRecorder:
         simulator = env.simulator
         state = simulator.state
         request = simulator.current_request
-        assert state is not None and request is not None
+        if state is None or request is None:
+            raise RuntimeError(
+                "simulator state and current request are required to record a sample"
+            )
         if not decision.accepted:
             values = {
                 "blocked_request_index": request.request_index,
@@ -138,12 +141,8 @@ class SampleRecorder:
         topology = simulator.topology
         path = decision.path
         modulation = decision.modulation
-        assert (
-            state is not None
-            and request is not None
-            and path is not None
-            and modulation is not None
-        )
+        if path is None or modulation is None:
+            raise RuntimeError("accepted decision is missing path and modulation")
         index = len(self)
 
         # Links in the order of travel from the request's source (the gym keeps

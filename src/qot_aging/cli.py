@@ -7,6 +7,7 @@ command line.
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import sys
 from collections.abc import Sequence
@@ -14,6 +15,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
 
+import yaml
 from pydantic import ValidationError
 
 from .config import CalibrationConfig, DatasetConfig, load_config
@@ -34,32 +36,75 @@ _COMMON = (
         ("-ai", "--aging-interval"),
         {"dest": "aging_interval", "type": int, "help": "arrivals between aging events"},
     ),
+    (
+        ("-mi", "--maintenance-interval"),
+        {
+            "dest": "maintenance_interval",
+            "type": int,
+            "help": "arrivals between amplifier maintenance (0: off)",
+        },
+    ),
     (("--output-dir",), {"dest": "output_dir", "type": Path, "help": "output directory"}),
 )
 _GENERATE = (
     (
-        ("-esb", "--num-episodes-bol-saturation"),
-        {"dest": "num_episodes_bol_saturation", "type": int},
+        ("-bsat", "--bol-saturation-episodes"),
+        {"dest": "bol_saturation_episodes", "type": int, "help": "BoL saturation episodes"},
     ),
-    (("-eb", "--num-episodes-bol-capture"), {"dest": "num_episodes_bol_capture", "type": int}),
     (
-        ("-esa", "--num-episodes-aging-saturation"),
-        {"dest": "num_episodes_aging_saturation", "type": int},
+        ("-bcap", "--bol-capture-episodes"),
+        {"dest": "bol_capture_episodes", "type": int, "help": "BoL capture episodes"},
     ),
-    (("-ea", "--num-episodes-aging-capture"), {"dest": "num_episodes_aging_capture", "type": int}),
-    (("-ac", "--aging-cycles"), {"dest": "aging_cycles", "type": int}),
-    (("--capture-warmup-episodes",), {"dest": "capture_warmup_episodes", "type": int}),
+    (
+        ("-asat", "--aging-saturation-episodes"),
+        {
+            "dest": "aging_saturation_episodes",
+            "type": int,
+            "help": "aging-on saturation episodes per cycle",
+        },
+    ),
+    (
+        ("-acap", "--aging-capture-episodes"),
+        {"dest": "aging_capture_episodes", "type": int, "help": "aged capture episodes per cycle"},
+    ),
+    (("-acyc", "--aging-cycles"), {"dest": "aging_cycles", "type": int, "help": "aging cycles"}),
+    (
+        ("--capture-burn-in-episodes",),
+        {
+            "dest": "capture_burn_in_episodes",
+            "type": int,
+            "help": "capture episodes kept with captured=0 before steady state",
+        },
+    ),
 )
 _CALIBRATE = (
     (
-        ("-esb", "--num-episodes-saturation-bol"),
-        {"dest": "num_episodes_saturation_bol", "type": int},
+        ("-bsat", "--bol-saturation-episodes"),
+        {"dest": "bol_saturation_episodes", "type": int, "help": "BoL saturation episodes"},
     ),
-    (("-eb", "--num-episodes-bol"), {"dest": "num_episodes_bol", "type": int}),
-    (("-ea", "--num-episodes-aging"), {"dest": "num_episodes_aging", "type": int}),
-    (("-na", "--num-aging-cycles"), {"dest": "num_aging_cycles", "type": int}),
+    (
+        ("-bcap", "--bol-capture-episodes"),
+        {"dest": "bol_capture_episodes", "type": int, "help": "BoL measured episodes"},
+    ),
+    (
+        ("-asat", "--aging-saturation-episodes"),
+        {
+            "dest": "aging_saturation_episodes",
+            "type": int,
+            "help": "aging-on saturation episodes per cycle",
+        },
+    ),
+    (("-acyc", "--aging-cycles"), {"dest": "aging_cycles", "type": int, "help": "aging cycles"}),
 )
-_RUN_OPTIONS = {"command", "config", "workers", "log_level"}
+# CLI keys that determines the runner behaviour.
+_RUN_OPTIONS = {"command", "config", "workers", "force", "log_level"}
+
+
+def _positive_int(value: str) -> int:
+    n = int(value)
+    if n <= 0:
+        raise argparse.ArgumentTypeError(f"must be >= 1: {value}")
+    return n
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -68,9 +113,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     generate = subparsers.add_parser("generate", help="generate aged-network QoT datasets")
     generate.add_argument("--config", nargs="+", type=Path, help="YAML/JSON configuration file(s)")
-    generate.add_argument("--workers", type=int, default=1, help="configurations run in parallel")
+    generate.add_argument(
+        "--workers",
+        type=_positive_int,
+        default=1,
+        help="configurations run in parallel (must be >= 1)",
+    )
+    generate.add_argument("--force", action="store_true", help="overwrite existing output files")
     calibrate = subparsers.add_parser("calibrate", help="blocking versus aging for a load")
     calibrate.add_argument("--config", type=Path, help="YAML/JSON configuration file")
+    calibrate.add_argument("--force", action="store_true", help="overwrite existing output files")
     for subparser, options in ((generate, _GENERATE), (calibrate, _CALIBRATE)):
         for flags, kwargs in (*_COMMON, *options):
             subparser.add_argument(*flags, **kwargs)  # type: ignore[arg-type]
@@ -78,7 +130,8 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _overrides(args: argparse.Namespace) -> dict[str, Any]:
+def _config_overrides(args: argparse.Namespace) -> dict[str, Any]:
+    """Config-field CLI values only; excludes run options in ``_RUN_OPTIONS``."""
     return {
         key: value
         for key, value in vars(args).items()
@@ -94,44 +147,58 @@ def _configure_logging(level: str) -> None:
     )
 
 
-def _generate_one(config_path: Path | None, overrides: dict[str, Any], log_level: str) -> Path:
+def _generate_one(
+    config_path: Path | None, overrides: dict[str, Any], log_level: str, force: bool
+) -> Path:
     from .generate import run_generate
 
     _configure_logging(log_level)
     cfg = load_config(DatasetConfig, config_path, overrides)
     logging.getLogger(__name__).info("Running with %s", cfg.model_dump_json())
-    return run_generate(cfg)
+    return run_generate(cfg, force=force)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """Run a subcommand. Returns 0 on success, 2 on user/config errors."""
     args = build_parser().parse_args(argv)
     _configure_logging(args.log_level)
-    overrides = _overrides(args)
+    overrides = _config_overrides(args)
     try:
         if args.command == "generate":
-            configs: list[Path | None] = list(args.config or [None])
+            config_paths: list[Path | None] = list(args.config or [None])
             # Validate everything before starting long runs.
-            for config_path in configs:
+            for config_path in config_paths:
                 load_config(DatasetConfig, config_path, overrides)
-            if args.workers > 1 and len(configs) > 1:
+            if args.workers > 1 and len(config_paths) > 1:
                 with ProcessPoolExecutor(max_workers=args.workers) as pool:
                     futures = [
-                        pool.submit(_generate_one, c, overrides, args.log_level) for c in configs
+                        pool.submit(
+                            _generate_one, config_path, overrides, args.log_level, args.force
+                        )
+                        for config_path in config_paths
                     ]
                     paths = [future.result() for future in futures]
             else:
-                paths = [_generate_one(c, overrides, args.log_level) for c in configs]
+                paths = [
+                    _generate_one(config_path, overrides, args.log_level, args.force)
+                    for config_path in config_paths
+                ]
             for path in paths:
                 print(path)
-        else:
+        elif args.command == "calibrate":
             from .calibrate import run_calibrate
 
             cfg = load_config(CalibrationConfig, args.config, overrides)
             logging.getLogger(__name__).info("Running with %s", cfg.model_dump_json())
-            path, _ = run_calibrate(cfg)
+            path, _ = run_calibrate(cfg, force=args.force)
             print(path)
+        else:
+            raise AssertionError(f"unexpected command: {args.command}")
     except ValidationError as error:
         print(f"invalid configuration:\n{error}", file=sys.stderr)
+        return 2
+    except (OSError, ValueError, json.JSONDecodeError, yaml.YAMLError) as error:
+        print(f"error: {error}", file=sys.stderr)
         return 2
     return 0
 

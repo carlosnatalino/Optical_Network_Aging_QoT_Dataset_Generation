@@ -4,7 +4,13 @@ import numpy as np
 import pytest
 from optical_networking_gym.envs import OpticalEnv
 
-from qot_aging.aging import KIND_ATTENUATION, KIND_NOISE_FIGURE, AgingModel
+from qot_aging.aging import (
+    KIND_AMPLIFIER_REPLACEMENT,
+    KIND_ATTENUATION,
+    KIND_NOISE_FIGURE,
+    AgingModel,
+    AmplifierMaintenance,
+)
 
 from .conftest import make_env
 
@@ -61,6 +67,24 @@ def test_amplifiers_at_the_maximum_noise_figure_do_not_age(env: OpticalEnv) -> N
 def test_noise_figure_is_capped(env: OpticalEnv) -> None:
     events = _age(env, _model(noise_figure_increase_db=(0.4, 0.4), max_noise_figure_db=4.7), 300)
     assert max(e.value_after for e in events if e.kind == KIND_NOISE_FIGURE) == pytest.approx(4.7)
+
+
+def test_maintenance_replaces_only_worn_amplifiers(env: OpticalEnv) -> None:
+    aging = _model(noise_figure_increase_db=(0.4, 0.4), max_noise_figure_db=4.9)
+    aged = _age(env, aging, 30)
+    worn = {(e.link_id, e.span_index) for e in aged if e.kind == KIND_NOISE_FIGURE and e.applied}
+    attenuation_before = [
+        span.attenuation_db_per_km for link in env.simulator.topology.links for span in link.spans
+    ]
+    maintenance = AmplifierMaintenance(threshold_db=4.9, replacement_db=4.5)
+    events = maintenance.maintain(env, request_index=30, cycle=1)
+    assert worn and {(e.link_id, e.span_index) for e in events} == worn
+    assert all(e.kind == KIND_AMPLIFIER_REPLACEMENT for e in events)
+    assert all(e.value_before == pytest.approx(4.9) and e.value_after == 4.5 for e in events)
+    spans = [span for link in env.simulator.topology.links for span in link.spans]
+    assert all(span.noise_figure_db == 4.5 for span in spans)
+    assert [span.attenuation_db_per_km for span in spans] == attenuation_before
+    assert maintenance.maintain(env, request_index=31, cycle=1) == []
 
 
 def test_aging_lowers_the_gsnr_of_routes_through_the_aged_span() -> None:

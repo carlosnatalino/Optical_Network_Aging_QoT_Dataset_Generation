@@ -6,6 +6,9 @@ uniform link, then a uniform span of it) by a uniform amount of dB, and (ii)
 raises the noise figure of the amplifier of another, independently drawn span
 by a uniform amount of dB, up to a maximum; an amplifier already at the
 maximum is left unchanged.
+
+Optional amplifier maintenance replaces every amplifier whose noise figure
+reached a threshold by a new one; fibre loss is never repaired.
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ from optical_networking_gym.envs import OpticalEnv
 
 KIND_ATTENUATION = 0
 KIND_NOISE_FIGURE = 1
+KIND_AMPLIFIER_REPLACEMENT = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,7 +30,9 @@ class AgingEvent:
 
     request_index: int
     cycle: int
-    kind: int  # KIND_ATTENUATION (dB/km values) or KIND_NOISE_FIGURE (dB values)
+    kind: (
+        int  # KIND_ATTENUATION (dB/km values), KIND_NOISE_FIGURE or KIND_AMPLIFIER_REPLACEMENT (dB)
+    )
     link_id: int
     span_index: int
     value_before: float
@@ -89,4 +95,38 @@ class AgingModel:
             event(KIND_NOISE_FIGURE, link_id, span_index, noise_figure, new_noise_figure, True)
 
         env.update_spans(updates)
+        return events
+
+
+class AmplifierMaintenance:
+    """Replace every amplifier at or above ``threshold_db`` by one at ``replacement_db``."""
+
+    def __init__(self, *, threshold_db: float, replacement_db: float) -> None:
+        self.threshold_db = threshold_db
+        self.replacement_db = replacement_db
+
+    def maintain(self, env: OpticalEnv, *, request_index: int, cycle: int) -> list[AgingEvent]:
+        """Replace the worn amplifiers and return one event per replacement."""
+        events: list[AgingEvent] = []
+        updates: list[SpanUpdate] = []
+        for link_id, link in enumerate(env.simulator.topology.links):
+            for span_index, span in enumerate(link.spans):
+                if span.noise_figure_db >= self.threshold_db:
+                    updates.append(
+                        SpanUpdate(link_id, span_index, noise_figure_db=self.replacement_db)
+                    )
+                    events.append(
+                        AgingEvent(
+                            request_index,
+                            cycle,
+                            KIND_AMPLIFIER_REPLACEMENT,
+                            link_id,
+                            span_index,
+                            span.noise_figure_db,
+                            self.replacement_db,
+                            True,
+                        )
+                    )
+        if updates:
+            env.update_spans(updates)
         return events

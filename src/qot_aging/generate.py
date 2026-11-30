@@ -2,18 +2,18 @@
 
 Phases of a run, on one continuous request stream:
 
-1. ``bol_saturation``: the network is loaded with the random-path heuristic;
-2. ``bol_capture``: shortest-path heuristic (cycle 0, beginning of life);
+1. ``bol_saturation`` (``bol_saturation_episodes``): load the network (random-path);
+2. ``bol_capture`` (``bol_capture_episodes``): shortest-path at BoL (cycle 0);
 3. for every aging cycle c = 1..N:
-   ``aging_saturation_c``: shortest-path heuristic while the network ages
-   every ``aging_interval`` arrivals, then
-   ``aging_capture_c``: shortest-path heuristic on the aged (now static)
-   network (cycle c).
+   ``aging_saturation_c`` (``aging_saturation_episodes``): age every
+   ``aging_interval`` arrivals (and, if ``maintenance_interval`` > 0, replace
+   worn amplifiers every ``maintenance_interval`` arrivals), then
+   ``aging_capture_c`` (``aging_capture_episodes``): static aged network.
 
 Every arrival is recorded: accepted lightpaths as samples, blocked requests in
-the blocked table. The samples of the capture phases after their first
-``capture_warmup_episodes`` episodes are flagged ``captured``: the static,
-steady-state samples of each cycle.
+the blocked table. Inside each capture phase, the first
+``capture_burn_in_episodes`` episodes stay ``captured=0``; later samples are
+flagged ``captured=1`` (static network, steady state).
 """
 
 from __future__ import annotations
@@ -23,17 +23,16 @@ import math
 from pathlib import Path
 from typing import Any
 
-import numpy as np
+from optical_networking_gym import ScenarioConfig
 
 from . import __version__
-from .aging import AgingModel
+from .bootstrap import prepare_run
 from .config import DatasetConfig
 from .dataset import RunRecord, build_dataset, span_parameters, write_dataset
 from .features import SampleRecorder
-from .network import build_env, node_degrees, topology_file
-from .policies import random_available_path, shortest_available_path
+from .network import node_degrees, topology_file
 from .provenance import scenario_config_json, software_attrs, utc_now
-from .runner import PhaseStats, StreamRunner
+from .runner import PhaseStats
 
 log = logging.getLogger(__name__)
 
@@ -63,6 +62,12 @@ AGING = (
     "aging_max_noise_figure_db (amplifiers at the maximum are skipped). Aging accumulates over "
     "the cycles; capture phases do not age the network."
 )
+MAINTENANCE = (
+    " Amplifier maintenance: at every arrival whose request index is a multiple of "
+    "maintenance_interval during an aging saturation phase (after that arrival's aging event), "
+    "every amplifier with a noise figure of at least maintenance_noise_figure_threshold_db is "
+    "replaced by one at maintenance_replacement_noise_figure_db; fibre loss is not repaired."
+)
 RAGGED = (
     "copropagating_* is a CF contiguous ragged array: the rows of sample i are "
     "offsets[i]:offsets[i+1] with offsets = concatenate([0], cumsum(copropagating_count)); "
@@ -72,34 +77,32 @@ RAGGED = (
 )
 
 
-def run_generate(cfg: DatasetConfig) -> Path:
-    total_arrivals = cfg.total_episodes * cfg.episode_length
-    env = build_env(cfg, total_arrivals)
+def run_generate(cfg: DatasetConfig, *, force: bool = False) -> Path:
+    path = Path(cfg.output_dir) / f"{cfg.file_stem}.nc"
+    partial_path = path.with_name(f"{path.stem}.partial.nc")
+    if path.exists() and not force:
+        raise FileExistsError(f"refusing to overwrite {path} (pass --force)")
+    if force:
+        partial_path.unlink(missing_ok=True)
+    prepared = prepare_run(cfg)
+    env = prepared.env
     simulator = env.simulator
-    env.reset(seed=cfg.seed)
-    scenario = simulator.config
+    scenario: ScenarioConfig = simulator.config
     base_topology = simulator.base_topology
     degrees = node_degrees(base_topology)
-
-    aging_seed, policy_seed = np.random.SeedSequence(cfg.seed).spawn(2)
-    aging = AgingModel(
-        attenuation_increase_db=cfg.aging_attenuation_increase_db,
-        noise_figure_increase_db=cfg.aging_noise_figure_increase_db,
-        max_noise_figure_db=cfg.aging_max_noise_figure_db,
-        rng=np.random.default_rng(aging_seed),
-    )
-    random_policy = random_available_path(np.random.default_rng(policy_seed), cfg.qot_extra_slots)
-    shortest_policy = shortest_available_path(cfg.qot_extra_slots)
+    aging = prepared.aging
+    random_policy = prepared.random_policy
+    shortest_policy = prepared.shortest_policy
+    runner = prepared.runner
     recorder = SampleRecorder(degrees)
-    runner = StreamRunner(env, cfg.episode_length, total_arrivals)
     phases: list[PhaseStats] = []
-    span_state: dict[int, tuple[np.ndarray, np.ndarray]] = {}
-    path = Path(cfg.output_dir) / f"{cfg.file_stem}.nc"
+    span_state: dict[int, tuple[Any, Any]] = {}
     created = utc_now()
-    log.info("Run %s: %d arrivals, writing %s", cfg.file_stem, total_arrivals, path)
+    log.info("Run %s: %d arrivals, writing %s", cfg.file_stem, prepared.total_arrivals, path)
 
     def save(status: str) -> None:
-        attrs = _global_attrs(cfg, scenario, created, status, total_arrivals)
+        target = partial_path if status == "partial" else path
+        attrs = _global_attrs(cfg, scenario, created, status, prepared.total_arrivals)
         record = RunRecord(
             scenario=scenario,
             topology=base_topology,
@@ -113,15 +116,17 @@ def run_generate(cfg: DatasetConfig) -> Path:
             blocked=recorder.blocked_arrays(),
             attrs=attrs,
         )
-        write_dataset(build_dataset(record), path)
-        log.info("Dataset saved to %s (%s, %d samples)", path, status, len(recorder))
+        write_dataset(build_dataset(record), target)
+        log.info("Dataset saved to %s (%s, %d samples)", target, status, len(recorder))
+        if status == "complete":
+            partial_path.unlink(missing_ok=True)
 
     phases.append(
         runner.run_phase(
             name="bol_saturation",
             kind="bol_saturation",
             cycle=0,
-            episodes=cfg.num_episodes_bol_saturation,
+            episodes=cfg.bol_saturation_episodes,
             policy=random_policy,
             policy_name=RANDOM_POLICY,
             recorder=recorder,
@@ -134,13 +139,13 @@ def run_generate(cfg: DatasetConfig) -> Path:
             name="bol_capture",
             kind="bol_capture",
             cycle=0,
-            episodes=cfg.num_episodes_bol_capture,
+            episodes=cfg.bol_capture_episodes,
             policy=shortest_policy,
             policy_name=SHORTEST_POLICY,
             recorder=recorder,
             phase_index=len(phases),
-            capture=True,
-            warmup_episodes=cfg.capture_warmup_episodes,
+            mark_captured=True,
+            burn_in_episodes=cfg.capture_burn_in_episodes,
         )
     )
     _log_blocking(phases[-1])
@@ -153,11 +158,13 @@ def run_generate(cfg: DatasetConfig) -> Path:
                 name=f"aging_saturation_{cycle}",
                 kind="aging_saturation",
                 cycle=cycle,
-                episodes=cfg.num_episodes_aging_saturation,
+                episodes=cfg.aging_saturation_episodes,
                 policy=shortest_policy,
                 policy_name=SHORTEST_POLICY,
                 aging=aging,
                 aging_interval=cfg.aging_interval,
+                maintenance=prepared.maintenance,
+                maintenance_interval=cfg.maintenance_interval,
                 recorder=recorder,
                 phase_index=len(phases),
             )
@@ -168,13 +175,13 @@ def run_generate(cfg: DatasetConfig) -> Path:
                 name=f"aging_capture_{cycle}",
                 kind="aging_capture",
                 cycle=cycle,
-                episodes=cfg.num_episodes_aging_capture,
+                episodes=cfg.aging_capture_episodes,
                 policy=shortest_policy,
                 policy_name=SHORTEST_POLICY,
                 recorder=recorder,
                 phase_index=len(phases),
-                capture=True,
-                warmup_episodes=cfg.capture_warmup_episodes,
+                mark_captured=True,
+                burn_in_episodes=cfg.capture_burn_in_episodes,
             )
         )
         _log_blocking(phases[-1])
@@ -229,7 +236,7 @@ def _global_attrs(
         "num_spectrum_resources": int(scenario.num_spectrum_resources),
         "qot_model": QOT_MODEL,
         "heuristics": HEURISTICS,
-        "aging_model": AGING,
+        "aging_model": AGING + (MAINTENANCE if cfg.maintenance_interval else ""),
         "ragged_arrays": RAGGED,
         "rng": (
             "Traffic: the gym's random.Random(seed). Aging and the path order of the random "

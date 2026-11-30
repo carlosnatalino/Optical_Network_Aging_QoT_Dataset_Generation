@@ -18,6 +18,8 @@ __pycache__/
 
 # --- OS / editor ---
 .DS_Store
+*.code-workspace
+.cursor/
 
 # --- Generated data ---
 data/

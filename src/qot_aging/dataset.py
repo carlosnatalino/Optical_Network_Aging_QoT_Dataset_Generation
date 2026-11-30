@@ -34,7 +34,7 @@ import xarray as xr
 from optical_networking_gym import ScenarioConfig, TopologyModel
 from xarray import SerializationWarning
 
-from .aging import KIND_ATTENUATION, KIND_NOISE_FIGURE, AgingEvent
+from .aging import KIND_AMPLIFIER_REPLACEMENT, KIND_ATTENUATION, KIND_NOISE_FIGURE, AgingEvent
 from .features import BLOCKED_BY_QOT, BLOCKED_BY_RESOURCES
 from .runner import PhaseStats
 
@@ -60,7 +60,7 @@ SCHEMA: dict[str, VarSpec] = {
     # --- Recorded lightpaths --------------------------------------------------
     "sample_cycle": VarSpec(S, "aging cycle of the sample", "1", "Aging cycle of the phase in which the lightpath was established (0 = beginning of life; c >= 1 = aging phase c and the capture phase after it); index into `cycle`. During an aging phase the network changes from one arrival to the next (see `aging_event`); in the other phases it is the state of `cycle`."),
     "sample_phase": VarSpec(S, "phase of the sample", "1", "Phase of the run in which the lightpath was established (index into `phase`)."),
-    "captured": VarSpec(S, "captured sample", "1", "1 for the samples of the capture phases after their first capture_warmup_episodes episodes: a static network served by the shortest-path heuristic in steady state.", extra={"flag_values": np.array([0, 1], np.int8), "flag_meanings": "other captured"}),
+    "captured": VarSpec(S, "captured sample", "1", "1 for the samples of the capture phases after their first capture_burn_in_episodes episodes: a static network served by the shortest-path heuristic in steady state.", extra={"flag_values": np.array([0, 1], np.int8), "flag_meanings": "other captured"}),
     "arrival_time": VarSpec(S, "arrival time", "time unit", "Simulation time of the request (mean holding time 10,800; mean inter-arrival time = holding time / load)."),
     "active_lightpaths": VarSpec(S, "established lightpaths", "1", "Number of lightpaths established in the network when the request arrived."),
     "request_index": VarSpec(S, "request index", "1", "Arrival index of the request in the continuous request stream of the run."),
@@ -123,12 +123,12 @@ SCHEMA: dict[str, VarSpec] = {
     "modulation_spectral_efficiency": VarSpec(("modulation",), "spectral efficiency", "bit/s/Hz", "Spectral efficiency of the modulation format."),
     "modulation_gsnr_threshold_db": VarSpec(("modulation",), "GSNR threshold", "dB", "Minimum GSNR of the modulation format (SD-FEC)."),
     # --- Aging log -------------------------------------------------------------
-    "aging_event_request_index": VarSpec(("aging_event",), "request index of the aging event", "1", "The network aged right before this request was served."),
+    "aging_event_request_index": VarSpec(("aging_event",), "request index of the aging event", "1", "The network aged (or was maintained) right before this request was served."),
     "aging_event_cycle": VarSpec(("aging_event",), "aging cycle of the event", "1", "Aging cycle (index into `cycle`) whose aging phase produced the event."),
-    "aging_event_kind": VarSpec(("aging_event",), "aged parameter", "1", "Parameter changed by the event.", extra={"flag_values": np.array([KIND_ATTENUATION, KIND_NOISE_FIGURE], np.int8), "flag_meanings": "fibre_attenuation amplifier_noise_figure"}),
+    "aging_event_kind": VarSpec(("aging_event",), "aged parameter", "1", "Parameter changed by the event: fibre attenuation or amplifier noise figure raised by aging, or the noise figure reset by an amplifier replacement (maintenance).", extra={"flag_values": np.array([KIND_ATTENUATION, KIND_NOISE_FIGURE, KIND_AMPLIFIER_REPLACEMENT], np.int8), "flag_meanings": "fibre_attenuation amplifier_noise_figure amplifier_replacement"}),
     "aging_event_span": VarSpec(("aging_event",), "aged span", "1", "Span changed by the event (index into `span`)."),
-    "aging_event_value_before": VarSpec(("aging_event",), "value before the event", None, "Value before the event: dB/km for fibre attenuation, dB for amplifier noise figure."),
-    "aging_event_value_after": VarSpec(("aging_event",), "value after the event", None, "Value after the event: dB/km for fibre attenuation, dB for amplifier noise figure."),
+    "aging_event_value_before": VarSpec(("aging_event",), "value before the event", None, "Value before the event: dB/km for fibre attenuation, dB for amplifier noise figure and amplifier replacement."),
+    "aging_event_value_after": VarSpec(("aging_event",), "value after the event", None, "Value after the event: dB/km for fibre attenuation, dB for amplifier noise figure and amplifier replacement."),
     "aging_event_applied": VarSpec(("aging_event",), "event applied", "1", "0 when the amplifier was already at the maximum noise figure and was left unchanged.", extra={"flag_values": np.array([0, 1], np.int8), "flag_meanings": "skipped applied"}),
     # --- Phases ----------------------------------------------------------------
     "phase_kind": VarSpec(("phase",), "phase kind", None, "bol_saturation, bol_capture, aging_saturation or aging_capture."),
@@ -143,6 +143,7 @@ SCHEMA: dict[str, VarSpec] = {
     "phase_blocked_resources": VarSpec(("phase",), "requests blocked by resources", "1", "Requests without a free spectrum block on any candidate path."),
     "phase_blocked_qot": VarSpec(("phase",), "requests blocked by QoT", "1", "Requests with a free block on some candidate path but no format meeting its GSNR threshold plus margin."),
     "phase_aging_events": VarSpec(("phase",), "aging events of the phase", "1", "Number of aging events (each changes one fibre and, unless capped, one amplifier)."),
+    "phase_amplifier_replacements": VarSpec(("phase",), "amplifier replacements of the phase", "1", "Number of amplifiers replaced by maintenance during the phase (0 when maintenance_interval is 0)."),
     "phase_samples": VarSpec(("phase",), "samples of the phase", "1", "Samples of the phase (every accepted lightpath)."),
     "phase_gsnr_min_db": VarSpec(("phase",), "minimum GSNR of the accepted lightpaths", "dB", "Minimum GSNR of the lightpaths accepted during the phase."),
     "phase_gsnr_max_db": VarSpec(("phase",), "maximum GSNR of the accepted lightpaths", "dB", "Maximum GSNR of the lightpaths accepted during the phase."),
@@ -377,6 +378,7 @@ def build_dataset(run: RunRecord) -> xr.Dataset:
         "blocked_resources",
         "blocked_qot",
         "aging_events",
+        "amplifier_replacements",
         "samples",
     ):
         variables[f"phase_{name}"] = _variable(

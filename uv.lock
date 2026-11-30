@@ -1951,7 +1951,6 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "h5netcdf" },
-    { name = "h5py" },
     { name = "numpy" },
     { name = "optical-networking-gym" },
     { name = "pydantic" },
@@ -1961,6 +1960,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "h5py" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "ruff" },
@@ -1971,12 +1971,12 @@ notebook = [
     { name = "jupyterlab" },
     { name = "matplotlib" },
     { name = "nbconvert" },
+    { name = "pandas" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "h5netcdf", specifier = ">=1.8.1" },
-    { name = "h5py", specifier = ">=3.16.0" },
     { name = "numpy", specifier = ">=2.5.3" },
     { name = "optical-networking-gym", git = "https://github.com/carlosnatalino/optical-networking-gym?rev=faa6f98a6535d43a532e2b80d6d7053b18dfb89f" },
     { name = "pydantic", specifier = ">=2.13.5" },
@@ -1986,6 +1986,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "h5py", specifier = ">=3.16.0" },
     { name = "mypy", specifier = ">=2.4.0" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "ruff", specifier = ">=0.16.10" },
@@ -1996,6 +1997,7 @@ notebook = [
     { name = "jupyterlab", specifier = ">=4.6.4" },
     { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "nbconvert", specifier = ">=7.17.1" },
+    { name = "pandas", specifier = ">=3.0.6" },
 ]
 
 [[package]]

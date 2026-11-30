@@ -1,9 +1,10 @@
-"""Provenance of a run: software versions, the gym commit and the scenario."""
+"""Provenance of a run: software versions, repo commit, the gym commit and the scenario."""
 
 from __future__ import annotations
 
 import json
 import platform
+import subprocess
 from dataclasses import asdict
 from datetime import UTC, datetime
 from enum import Enum
@@ -34,6 +35,30 @@ def gym_commit() -> str:
         return "unknown"
     vcs_info = json.loads(text).get("vcs_info", {})
     return str(vcs_info.get("commit_id", "unknown"))
+
+
+def repo_commit() -> str:
+    """Commit of this repository (``git rev-parse HEAD``), or ``unknown``."""
+    root = Path(__file__).resolve().parents[2]
+    try:
+        commit = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=root,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+    except OSError, subprocess.CalledProcessError:
+        return "unknown"
+    dirty = subprocess.run(
+        ["git", "status", "--porcelain"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    if dirty.returncode == 0 and dirty.stdout.strip():
+        return f"{commit}-dirty"
+    return commit or "unknown"
 
 
 def scenario_config_json(config: ScenarioConfig) -> str:
@@ -68,6 +93,7 @@ def utc_now() -> str:
 def software_attrs() -> dict[str, str]:
     return {
         "software_qot_aging": package_version("qot-aging"),
+        "software_qot_aging_commit": repo_commit(),
         "software_optical_networking_gym": package_version(GYM_DISTRIBUTION),
         "software_optical_networking_gym_commit": gym_commit(),
         "software_python": platform.python_version(),

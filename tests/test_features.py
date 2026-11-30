@@ -5,7 +5,7 @@ import pytest
 
 from qot_aging.features import SampleRecorder
 from qot_aging.network import node_degrees
-from qot_aging.policies import shortest_available_path
+from qot_aging.policies import make_shortest_path_policy
 
 from .conftest import advance, make_env
 
@@ -15,7 +15,7 @@ def test_a_sample_describes_the_network_before_provisioning() -> None:
     advance(env, 800)
     simulator = env.simulator
     recorder = SampleRecorder(node_degrees(simulator.topology))
-    policy = shortest_available_path()
+    policy = make_shortest_path_policy()
     decision = policy(env)
     while not decision.accepted or decision.path is None or decision.path.hops < 2:
         env.step(decision.action)

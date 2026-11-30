@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Self
 
 import yaml
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class SimulationConfig(BaseModel):
@@ -26,35 +26,47 @@ class SimulationConfig(BaseModel):
         "nobel-eu", description="Topology of the gym (nobel-eu, germany50, ...)."
     )
     load: float = Field(140, gt=0, description="Offered load (Erlang).")
-    episode_length: int = Field(1000, gt=0, description="Arrivals per (logical) episode.")
+    episode_length: int = Field(1000, gt=0, description="Number of arrivals in one episode.")
     aging_interval: int = Field(
         100,
         gt=0,
-        description="During aging, the network ages at every arrival whose index is a multiple of it.",
+        description="Age when request index is a multiple of it (aging phases only).",
     )
     launch_power_dbm: float = Field(0.0, description="Launch power per channel (dBm).")
     qot_margin_db: float = Field(
         2.0,
         ge=0,
-        description="GSNR margin over the format threshold required to accept a lightpath (dB).",
+        description="Extra GSNR (dB) required above the format threshold.",
     )
     qot_extra_slots: int = Field(
         2,
         ge=0,
-        description="The QoT check evaluates a channel this many slots wider than the lightpath "
-        "(same first slot): 2 covers the lightpath and two guard slots, which lowers the GSNR "
-        "by 0.3-1.1 dB; 0 evaluates the lightpath itself.",
+        description="Extra spectrum slots in the QoT check beyond the lightpath (2: two guards; 0: lightpath only).",
     )
     aging_attenuation_increase_db: tuple[float, float] = Field(
         (0.01, 0.05),
-        description="Range of the uniform increase of the total fibre loss of one span per aging event (dB).",
+        description="Uniform (low, hight) increase of one span's total fibreloss per aging event (dB).",
     )
     aging_noise_figure_increase_db: tuple[float, float] = Field(
         (0.02, 0.05),
-        description="Range of the uniform increase of the noise figure of one amplifier per aging event (dB).",
+        description="Uniform (low, high) increase of one amplifier NF per aging event (dB).",
     )
     aging_max_noise_figure_db: float = Field(
         5.5, gt=0, description="Noise figure above which an amplifier no longer ages (dB)."
+    )
+    maintenance_interval: int = Field(
+        0,
+        ge=0,
+        description="Replace worn amplifiers when request index is a multiple of it "
+        "(aging phases only); 0 disables maintenance.",
+    )
+    maintenance_noise_figure_threshold_db: float = Field(
+        5.5,
+        gt=0,
+        description="Noise figure at or above which maintenance replaces an amplifier (dB).",
+    )
+    maintenance_replacement_noise_figure_db: float = Field(
+        4.5, gt=0, description="Noise figure of a replaced amplifier (dB)."
     )
 
     @model_validator(mode="after")
@@ -63,93 +75,125 @@ class SimulationConfig(BaseModel):
             low, high = getattr(self, name)
             if not 0 <= low <= high:
                 raise ValueError(f"{name} must satisfy 0 <= low <= high, got {(low, high)}")
+        if self.maintenance_interval:
+            threshold = self.maintenance_noise_figure_threshold_db
+            if not self.maintenance_replacement_noise_figure_db < threshold:
+                raise ValueError(
+                    "maintenance_replacement_noise_figure_db must be below "
+                    "maintenance_noise_figure_threshold_db"
+                )
+            if threshold > self.aging_max_noise_figure_db:
+                raise ValueError(
+                    "maintenance_noise_figure_threshold_db must not exceed "
+                    "aging_max_noise_figure_db, or no amplifier is ever replaced"
+                )
         return self
+
+    @property
+    def maintenance_suffix(self) -> str:
+        return f"_mi{self.maintenance_interval}" if self.maintenance_interval else ""
 
 
 class DatasetConfig(SimulationConfig):
     """Parameters of ``generate``."""
 
-    num_episodes_bol_saturation: int = Field(
-        10, ge=0, description="BoL episodes that load the network."
+    bol_saturation_episodes: int = Field(
+        10,
+        ge=0,
+        description="BoL saturation phase: load the network (random-path heuristic).",
     )
-    num_episodes_bol_capture: int = Field(
-        200, gt=0, description="BoL episodes whose lightpaths are recorded."
-    )
-    num_episodes_aging_saturation: int = Field(
-        50, ge=0, description="Episodes of each aging cycle during which the network ages."
-    )
-    num_episodes_aging_capture: int = Field(
+    bol_capture_episodes: int = Field(
         200,
         gt=0,
-        description="Episodes of each aging cycle whose lightpaths are recorded (no aging).",
+        description="BoL capture phase: record lightpaths (shortest-path heuristic).",
+    )
+    aging_saturation_episodes: int = Field(
+        50,
+        ge=0,
+        description="Aging saturation phase of each cycle: network ages (events on).",
+    )
+    aging_capture_episodes: int = Field(
+        200,
+        gt=0,
+        description="Aging capture phase of each cycle: record lightpaths (no aging).",
     )
     aging_cycles: int = Field(
         1,
         ge=0,
-        validation_alias=AliasChoices("aging_cycles", "num_aging_cycles"),
-        description="Number of (age, capture) cycles after BoL.",
+        description="Number of (saturation, capture) cycles after BoL.",
     )
-    capture_warmup_episodes: int = Field(
+    capture_burn_in_episodes: int = Field(
         11,
         ge=0,
-        description="First episodes of every capture phase whose samples are not flagged "
-        "captured (the network is still reaching steady state after the previous phase).",
+        description="Inside each capture phase, first episodes kept with captured=0 "
+        "(transient after the previous phase); later episodes get captured=1.",
     )
     save_intermediate_datasets: bool = Field(
-        True,
+        False,
         description="Rewrite the dataset after every capture phase (partial file until the run ends).",
     )
     output_dir: Path = Field(Path("data/datasets"), description="Directory of the dataset files.")
-    creator_name: str = ""
-    institution: str = ""
-    license: str = ""
+    creator_name: str = "Carlos Natalino, Piotr Lechowicz"
+    institution: str = "Chalmers University of Technology"
+    license: str = "GPL-3.0-or-later"
     references: str = ""
 
     @property
     def total_episodes(self) -> int:
         return (
-            self.num_episodes_bol_saturation
-            + self.num_episodes_bol_capture
-            + self.aging_cycles
-            * (self.num_episodes_aging_saturation + self.num_episodes_aging_capture)
+            self.bol_saturation_episodes
+            + self.bol_capture_episodes
+            + self.aging_cycles * (self.aging_saturation_episodes + self.aging_capture_episodes)
         )
 
     @property
     def file_stem(self) -> str:
         return (
             f"{self.topology_name}_{self.load:g}_"
-            f"{self.num_episodes_bol_saturation}_{self.num_episodes_bol_capture}_"
-            f"{self.num_episodes_aging_saturation}_{self.num_episodes_aging_capture}_"
-            f"ai{self.aging_interval}_c{self.aging_cycles}_seed{self.seed}"
+            f"{self.bol_saturation_episodes}_{self.bol_capture_episodes}_"
+            f"{self.aging_saturation_episodes}_{self.aging_capture_episodes}_"
+            f"ai{self.aging_interval}{self.maintenance_suffix}_c{self.aging_cycles}_seed{self.seed}"
         )
 
 
 class CalibrationConfig(SimulationConfig):
     """Parameters of ``calibrate``."""
 
-    num_episodes_saturation_bol: int = Field(
-        12, ge=0, description="BoL episodes that load the network."
+    bol_saturation_episodes: int = Field(
+        12,
+        ge=0,
+        description="BoL saturation phase: load the network (random-path heuristic).",
     )
-    num_episodes_bol: int = Field(36, gt=0, description="BoL episodes measured (row cycle 0).")
-    num_episodes_aging: int = Field(
-        12, gt=0, description="Episodes of each aging cycle (aging on)."
+    bol_capture_episodes: int = Field(
+        36,
+        gt=0,
+        description="BoL measured episodes (row cycle 0).",
     )
-    num_aging_cycles: int = Field(25, ge=0, description="Number of aging cycles (rows 1..N).")
+    aging_saturation_episodes: int = Field(
+        12,
+        gt=0,
+        description="Episodes of each aging cycle (aging on).",
+    )
+    aging_cycles: int = Field(
+        25,
+        ge=0,
+        description="Number of aging cycles (rows 1..N).",
+    )
     output_dir: Path = Field(Path("data/calibration"), description="Directory of the CSV files.")
 
     @property
     def total_episodes(self) -> int:
         return (
-            self.num_episodes_saturation_bol
-            + self.num_episodes_bol
-            + self.num_aging_cycles * self.num_episodes_aging
+            self.bol_saturation_episodes
+            + self.bol_capture_episodes
+            + self.aging_cycles * self.aging_saturation_episodes
         )
 
     @property
     def file_stem(self) -> str:
         return (
             f"{self.topology_name}_{self.load:g}_s{self.episode_length}_"
-            f"ai{self.aging_interval}_seed{self.seed}"
+            f"ai{self.aging_interval}{self.maintenance_suffix}_seed{self.seed}"
         )
 
 
