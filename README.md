@@ -1,28 +1,27 @@
-# QoT dataset for concept drift in ageing optical network 
+# QoT dataset for concept drift in aging optical network
 
-QoT datasets generation tool for lightpath provisioning in time-varying optical network. 
-Over the lifetime fibre spans age.
-Dataset generation run serves a continuous stream of lightpath requests:
+Tool to generate QoT datasets for for lightpath provisioning under network aging. 
+Fibre loss and amplifier noise figures increase over the network lifetime.
+Each run serves a continuous stream of lightpath requests:
+
 - at the beginning of life (BoL);
-- during and after successive aging phases, in which the fibre loss and the amplifier noise figure of random spans increase.
+- during and after successive aging phases, when fibre loss and amplifier noise figure rise on random spans.
 
-Every established lightpath is recorded with its features and its GSNR, so the
-datasets support the study of QoT estimation under domain shift. The simulator is
-[optical-networking-gym](https://github.com/carlosnatalino/optical-networking-gym).
+Every established lightpath is recorded with its features and GSNR, for studying QoT estimation under concept drift. 
+The simulator is [optical-networking-gym](https://github.com/carlosnatalino/optical-networking-gym).
 
 ## Setup
 
-Requires [uv](https://docs.astral.sh/uv/) and a C compiler (the gym builds
-Cython extensions). Python 3.14 is selected by `.python-version`.
+Requires [uv](https://docs.astral.sh/uv/) and a C compiler (the gym builds Cython extensions). 
+Python 3.14 is selected by `.python-version`.
 
 ```bash
-uv sync                 # creates .venv, builds the pinned gym, installs everything
-uv run pytest           # tests (about 30 s)
+uv sync                 # .venv + pinned optical-networking-gym
+uv run pytest           # smoke test
 ```
 
-optical-networking-gym is pinned to an exact commit, 0.4.0 `faa6f98`, in
-`pyproject.toml` (`[tool.uv.sources]`) and `uv.lock`, so newer versions of the gym cannot change the datasets. To move the pin, edit `rev` and run
-`uv lock --upgrade-package optical-networking-gym`.
+optical-networking-gym is pinned to an exact commit, `faa6f98`, in
+`pyproject.toml` (`[tool.uv.sources]`) and `uv.lock`, so newer versions of the gym cannot change the datasets. To move the pin, edit `rev` and run `uv lock --upgrade-package optical-networking-gym`.
 
 ## Generating datasets
 
@@ -31,7 +30,8 @@ uv run qot-aging generate --config configs/dataset/generate_dataset_nobel_eu_140
 ```
 
 `configs/dataset/` holds the configurations of the study:
-- nobel-eu at 100 Erlang
+
+- nobel-eu at 140 Erlang
 - germany50 at 500 Erlang
 - `generate_dataset_nobel_eu_140_small.yml` and `generate_dataset_smoke.yml` for quick runs
 
@@ -41,71 +41,69 @@ Several configurations can run in parallel:
 uv run qot-aging generate --workers 2 --config configs/dataset/generate_dataset_nobel_eu_140.yml configs/dataset/generate_dataset_germany_500.yml
 ```
 
-Command-line options override the file: `-t`, `-l`, `-s`, `-bsat`, `-bcap`, `-asat`,
-`-acap`, `-ai`, `-mi`, `-acyc`, … (see `uv run qot-aging generate --help`). Each run
-writes a single netCDF-4 file to `data/datasets/`. The stem encodes the run
-parameters:
+CLI flags override the YAML (`uv run qot-aging generate --help`). Parameter meanings and defaults are in `src/qot_aging/config.py`. Each run writes a single netCDF-4 file to `data/datasets/`. The stem encodes the run parameters:
 
 ```text
-<topology>_<load>_<bol sat>_<bol cap>_<aging sat>_<aging cap>_ai<interval>_c<cycles>_seed<seed>.nc
+<topology>_<load>_<bol sat>_<bol cap>_<aging sat>_<aging cap>_ai<interval>[_mi<maintenance>]_c<cycles>_seed<seed>.nc
 
-nobel-eu_140_10_200_50_200_ai100_c1_seed0.nc
-│        │   │  │   │  │   │     │  └─ seed
-│        │   │  │   │  │   │     └──── aging_cycles
-│        │   │  │   │  │   └────────── aging_interval
-│        │   │  │   │  └────────────── aging_capture_episodes
-│        │   │  │   └───────────────── aging_saturation_episodes
-│        │   │  └───────────────────── bol_capture_episodes
-│        │   └──────────────────────── bol_saturation_episodes
-│        └──────────────────────────── load (Erlang)
-└───────────────────────────────────── topology_name
+nobel-eu_140_10_200_50_200_ai100_mi1000_c1_seed0.nc
+│        │   │  │   │  │   │     │      │  └─ seed
+│        │   │  │   │  │   │     │      └──── aging_cycles
+│        │   │  │   │  │   │     └─────────── maintenance_interval (optional; omitted when off)
+│        │   │  │   │  │   └───────────────── aging_interval
+│        │   │  │   │  └───────────────────── aging_capture_episodes
+│        │   │  │   └──────────────────────── aging_saturation_episodes
+│        │   │  └──────────────────────────── bol_capture_episodes
+│        │   └─────────────────────────────── bol_saturation_episodes
+│        └─────────────────────────────────── load (Erlang)
+└──────────────────────────────────────────── topology_name
 ```
-
-With amplifier maintenance on (see below), `_mi<maintenance_interval>` follows
-the aging interval, e.g. `nobel-eu_140_10_200_50_200_ai100_mi1000_c1_seed0.nc`.
-Without it the name is unchanged.
 
 ### What a run does
 
-All phases run on one continuous request stream. An *episode* is a block of
-`episode_length` arrivals.
+All phases run on one continuous request stream. An *episode* is a block of `episode_length` arrivals.
 
-1. `bol_saturation` (`bol_saturation_episodes`) loads the network. It uses the random-path heuristic.
-2. `bol_capture` (`bol_capture_episodes`) runs at BoL, cycle 0. It uses the shortest-path heuristic.
-3. For each aging cycle `c = 1 … aging_cycles`:
+1. `bol_saturation` (`bol_saturation_episodes`) loads the network (random-path heuristic).
+2. `bol_capture` (`bol_capture_episodes`) runs at BoL, cycle 0 (shortest-path heuristic).
+3. For each aging cycle `c = 1 … aging_cycles` (shortest-path heuristic):
    - `aging_saturation_c` (`aging_saturation_episodes`): the network ages every `aging_interval` arrivals.
    - `aging_capture_c` (`aging_capture_episodes`): the aged network is static.
 
-**Every arrival of the run is recorded**, in time order. An accepted request
-becomes a sample, in every phase; a blocked request goes to the `blocked`
-table. The steady-state samples of each cycle carry `captured = 1`: those of the
-capture phases, after their first `capture_burn_in_episodes` (11) episodes, on a
-static network. Select `ds.captured == 1` to compare BoL with aged networks.
+```text
+bol_sat -> bol_cap -> [ aging_sat_c -> aging_cap_c ] x aging_cycles
+                         ^ ages every aging_interval
+```
 
-**Heuristics** (k shortest paths, best modulation format, first fit):
-1. Paths are tried in k-shortest order, or in random order during BoL saturation.
+**Every arrival of the run is recorded**, in time order. 
+An accepted request becomes a sample, in every phase; a blocked request goes to the `blocked` table. 
+Inside each capture phase, the first `capture_burn_in_episodes` (default 11) episodes are still settling after the previous phase (`captured = 0`); later samples on the static network are flagged `captured = 1` (steady state). 
+Use `ds.captured == 1` to compare BoL with aged networks.
+
+**Heuristics (RMSA)** — k shortest paths, best modulation format, first fit:
+
+1. Paths are tried in k-shortest order (or in random order during BoL saturation).
 2. For each path, formats are tried from the most to the least efficient, each at its first free block.
-3. The GSNR is checked at that slot only. It must be at least the format threshold plus `qot_margin_db` (2 dB).
-   - The check covers the lightpath and two guard slots (`qot_extra_slots: 2`), the GSNR recorded in `gsnr_db`. Set it to 0 to check the lightpath alone.
+3. The GSNR is checked at that slot only. It must be at least the modulation format threshold plus `qot_margin_db` (default 2 dB).
+   - The check covers the lightpath and two guard slots (`qot_extra_slots: 2` by default), the GSNR recorded in `gsnr_db`. Set it to 0 to check the lightpath alone.
    - `lightpath_gsnr_db` always holds the GSNR of the established lightpath.
-4. A format without a free block moves on to the next path.
+4. A modulation format without a free block moves on to the next path.
 5. A blocked request is counted as blocked by QoT if some path had a free block, and by resources otherwise.
 
-**Aging.** Each event changes two spans:
-- A random span gets its total fibre loss raised by U(0.01, 0.05) dB.
-- Another random span gets its amplifier noise figure raised by U(0.02, 0.05) dB, capped at 5.5 dB.
+**Aging.** During `aging_saturation`, every `aging_interval` arrivals one aging
+event fires. Each event changes two independently drawn spans (uniform link,
+then uniform span of that link; both draws may hit the same span):
 
-**Amplifier maintenance (optional, off by default).** With
-`maintenance_interval: N` (`-mi N`), at every arrival of an aging saturation
-phase whose request index is a multiple of `N`, every amplifier whose noise
-figure is at least `maintenance_noise_figure_threshold_db` (5.5 dB) is replaced
-by a new one at `maintenance_replacement_noise_figure_db` (4.5 dB, the BoL
-value). This resets the amplifier aging. Fibre loss is never repaired, so it
-keeps accumulating over the cycles. Maintenance runs right after the aging
-event of the same arrival. It does not run in capture phases, which stay static.
-It also uses no randomness, so the aging draws are the same with or without it.
-Each replacement is logged in `aging_event` (kind `amplifier_replacement`), and
-`phase_amplifier_replacements` counts them per phase.
+- Fibre loss: total loss raised by U(`aging_attenuation_increase_db`) dB (default 0.01–0.05).
+- Amplifier NF: raised by U(`aging_noise_figure_increase_db`) dB (default 0.02–0.05),
+  up to `aging_max_noise_figure_db` (default 5.5); amplifiers already at the maximum are skipped.
+
+Aging accumulates over the cycles; capture phases do not age the network.
+
+**Amplifier maintenance (optional; `maintenance_interval: 0` disables it).**
+With `maintenance_interval: N` (`-mi N`), at every arrival of an aging saturation phase whose request index is a multiple of `N`, every amplifier whose noise figure is at least `maintenance_noise_figure_threshold_db` (default 5.5 dB) is replaced by a new one at `maintenance_replacement_noise_figure_db` (default 4.5 dB, the `jocn_benchmark` BoL NF). 
+This resets the amplifier aging. Fibre loss is never repaired, so it keeps accumulating over the cycles. Aging and maintenance use separate intervals; when both fire on the same arrival, aging runs first, then maintenance. 
+It does not run in capture phases, which stay static.
+Each replacement is logged in `aging_event` (kind `amplifier_replacement`).
 
 ```yaml
 # e.g. in a configs/dataset/*.yml file
@@ -114,13 +112,10 @@ maintenance_noise_figure_threshold_db: 5.5   # must be <= aging_max_noise_figure
 maintenance_replacement_noise_figure_db: 4.5 # must be < the threshold
 ```
 
-The threshold and replacement defaults match the maintenance of the earlier
-`optical-rl-gym` experiments, which used `maintenance_interval: 1000`.
-
-The random streams (traffic, aging, random path order) all derive from the
-configuration `seed`, so runs are reproducible.
+The random streams (traffic, aging, random path order) all derive from the configuration `seed`, so runs are reproducible.
 
 **Physical layer.** The gym's `jocn_benchmark` preset:
+
 - 80 km spans, 0.2 dB/km, 4.5 dB noise figure
 - 320 × 12.5 GHz slots, k = 5, bit rates {10, 40, 100, 400} Gb/s
 - six formats with SD-FEC thresholds, 0 dBm per channel
@@ -131,47 +126,46 @@ All parameters, including the aging ranges, are configuration keys (see
 
 ## Load calibration
 
-`calibrate` measures how blocking grows as the network ages, which helps choose
-the loads of a study:
+`calibrate` measures how blocking grows as the network ages (to choose study loads):
+
 1. BoL saturation;
 2. one measured BoL phase (cycle 0);
-3. `-acyc` cycles of `-asat` episodes in which the network ages every `-ai` arrivals
-   (and, with `-mi`, worn amplifiers are replaced; column `amplifier_replacements`).
+3. `-acyc` cycles of `-asat` episodes aging every `-ai` arrivals
+   (with `-mi`, worn amplifiers are replaced; CSV column `amplifier_replacements`).
 
-It prints the table and writes it as CSV to `data/calibration/`:
+Writes a table to `data/calibration/`. Example:
 
 ```bash
-uv run qot-aging calibrate -t nobel-eu  -l 140 -s 1000 -ai 10 -bsat 10 -bcap 1 -asat 1 -acyc 60
-uv run qot-aging calibrate -t nobel-eu  -l 180 -s 1000 -ai 10 -bsat 10 -bcap 1 -asat 1 -acyc 60
-uv run qot-aging calibrate -t nobel-eu  -l 100 -s 1000 -ai 10 -bsat 10 -bcap 1 -asat 1 -acyc 60
-uv run qot-aging calibrate -t germany50 -l 500 -s 1000 -ai 10 -bsat 10 -bcap 1 -asat 1 -acyc 60
-uv run qot-aging calibrate -t germany50 -l 450 -s 1000 -ai 10 -bsat 10 -bcap 1 -asat 1 -acyc 60
-uv run qot-aging calibrate -t germany50 -l 550 -s 1000 -ai 10 -bsat 10 -bcap 1 -asat 1 -acyc 60
-# aging rate +-20 %
-uv run qot-aging calibrate -t nobel-eu  -l 140 -s 1000 -ai 8  -bsat 10 -bcap 1 -asat 1 -acyc 60
-uv run qot-aging calibrate -t nobel-eu  -l 140 -s 1000 -ai 12 -bsat 10 -bcap 1 -asat 1 -acyc 60
-uv run qot-aging calibrate -t germany50 -l 500 -s 1000 -ai 8  -bsat 10 -bcap 1 -asat 1 -acyc 60
-uv run qot-aging calibrate -t germany50 -l 500 -s 1000 -ai 12 -bsat 10 -bcap 1 -asat 1 -acyc 60
+uv run qot-aging calibrate -t nobel-eu -l 140 -s 1000 -ai 10 -bsat 10 -bcap 1 -asat 1 -acyc 60
 ```
 
-`blocking_ratio` is the ratio of blocked requests to arrivals in each cycle.
-`av_blocking_rate` is the mean, over the arrivals of the cycle, of the running
-blocking rate of the episode.
+Sweep load, topology, or aging rate by changing `-l`, `-t`, and `-ai`.
+CLI flags: `uv run qot-aging calibrate --help`; parameters: `src/qot_aging/config.py`.
+
+In the created table:
+- `blocking_ratio` is the ratio of blocked requests to arrivals in each cycle.
+- `av_blocking_rate` is the mean, over the arrivals of the cycle, of the running blocking rate of the episode.
+
+Use short phases and many `-acyc` cycles to probe blocking cheaply; pick study loads (and aging depth) from the CSV, then run `generate` with longer capture phases.
 
 ## The dataset
 
 Open a file with `xarray.open_dataset(path)`. Everything is in the file:
-- every variable has `long_name`, `units` and `description`;
+
+- every variable has `long_name` and `description`; most also have `units` (omitted when dimensionless or mixed, e.g. phase labels);
 - the global attributes hold the validated configuration (`config_json`), the gym scenario (`scenario_config_json`), the topology file, the QoT, heuristic and aging models, and the software versions with the gym commit.
 
 | Dimension | Content |
 |---|---|
 | `sample` | Every accepted lightpath of the run, in time order, recorded right before it was provisioned. See the variables below. |
 | `blocked` | Every blocked request: request index, arrival time, episode, phase, cycle, endpoints, bit rate, reason (resources or QoT), established lightpaths. Together with the samples, every arrival is in the file once. |
-| `copropagating` | CF contiguous ragged array of the established channels on the sample's route. One row per channel and per shared link, from the source. The rows of sample `i` are `offsets[i]:offsets[i+1]`, with `offsets = [0, *cumsum(copropagating_count)]` (`qot_aging.dataset.copropagating_offsets`). |
-| `cycle` | Network state during the capture phase of each cycle (static): `span_attenuation_db_per_km` and `span_noise_figure_db`. `ds.span_noise_figure_db.sel(cycle=ds.sample_cycle)` gives the network of every sample outside the aging phases. During an aging phase the network changes at every aging event; replay `aging_event` up to the sample's `request_index` to get it. |
+| `copropagating` | 
+For each sample: one row per established lightpath on each link of the route (links from the source). A lightpath on several hops appears several times.
+Slice with `copropagating_count` / `qot_aging.dataset.copropagating_offsets`. |
+| `cycle` | 
+Frozen span state after each saturation (`span_attenuation_db_per_km`, `span_noise_figure_db`): cycle 0 = BoL, cycle c ≥ 1 = after aging saturation c. Use for capture / BoL samples (`sel(cycle=sample_cycle)`). Not a per-arrival history — during aging saturation, rebuild state from `aging_event` up to `request_index`. |
 | `node`, `link`, `span`, `path`, `modulation` | The network: degrees and coordinates; link endpoints, length and spans; span lengths; the k-shortest paths (nodes and links); format efficiency and threshold. |
-| `aging_event` | Every aging event: request index, cycle, kind (fibre loss, amplifier NF, or amplifier replacement by maintenance), span, value before and after, and whether it was applied. |
+| `aging_event` | Every aging event: request index, cycle, kind (fibre loss, amplifier NF, or amplifier replacement by maintenance), span, value before and after, and whether it was applied (`applied` is false only for skipped NF aging at the cap; maintenance logs one row per replaced amplifier.). |
 | `phase` | Every phase of the run: kind, cycle, heuristic, arrivals, accepted, blocked by resources and by QoT, aging events, amplifier replacements, samples, GSNR range. |
 
 Variables of the `sample` dimension:
@@ -187,77 +181,74 @@ Variables of the `sample` dimension:
 | Targets | `gsnr_db` and `gsnr_margin_db` (the GSNR of the QoT check), `snr_ase_db` and `snr_nli_db` (its ASE-only and NLI-only parts), and `lightpath_gsnr_db` (the GSNR of the established lightpath itself) |
 
 **File format.**
+
 - netCDF-4 (HDF5) through h5netcdf, with CF-1.11 and ACDD-1.3 metadata. It is one file, readable by xarray, the netCDF tools, MATLAB, R and Julia.
 - Deflate level 5 with byte shuffle. This is the only compression every netCDF-4/HDF5 reader supports without plugins.
-- The smallest exact integer types. int8 flags stand in for booleans.
-- Centre frequencies are stored as int16 with CF `scale_factor`/`add_offset`. This is exact, because they lie on a 6.25 GHz grid, and readers unpack them to Hz.
+- The smallest exact integer types. int8 flags stand in for booleans; enums use CF `flag_values` / `flag_meanings`.
+- `copropagating` is stored as a CF contiguous ragged array keyed by `copropagating_count`.
+- Centre frequencies are stored as int16 with CF `scale_factor`/`add_offset` (6.25 GHz grid); xarray and other CF readers unpack them to Hz on open.
 
 ## Exploring a dataset (notebook)
 
-`notebooks/explore_dataset.ipynb` is a guided tour of a dataset file. It shows:
-- how to open the file and navigate its tables;
-- every variable with its description and units;
-- the dataset statistics of the JOCN 2024 Optical Networking Gym article per cycle: blocking, GSNR, modulation-format shares;
-- physical-layer views, and maps of link usage and aging;
-- time series of the whole run, computed from every sample and blocked request: blocking, load, GSNR, per-format GSNR, format mix, free spectrum and the aging state (replayed from the event log);
-- the BoL → aged domain shift, including the error of a BoL-trained QoT model over time;
-- an overview of all datasets and of the calibration curves.
+Start with `notebooks/quickstart_dataset.ipynb`: open a file, list the tables, pick one accepted lightpath, follow its route and co-propagating channels.
+
+`notebooks/explore_dataset.ipynb` is the full tour (variable catalog; per-cycle blocking, GSNR and modulation format stats as in the JOCN 2024 gym paper; physical-layer views; time series; BoL → aged domain shift; calibration overview). Figures from
+that notebook go to `data/figures/<dataset>/`.
 
 ```bash
 uv sync --group notebook
-uv run --group notebook jupyter lab notebooks/explore_dataset.ipynb
+uv run --group notebook jupyter lab notebooks/quickstart_dataset.ipynb
 ```
 
-The first code cell selects:
-- the dataset (`DATASET`);
-- the formats the figures are saved in (`FIGURE_FORMATS`, e.g. `("png", "pdf")`, or `()` to only show them);
-- the smoothing of the time series (`ROLLING_EPISODES`).
+Both notebooks are checked in without cell outputs. `data/` is gitignored and starts empty. 
 
-Figures go to `data/figures/<dataset>/`. The notebook is checked in without cell
-outputs. `data/` is gitignored and starts empty, so generate a dataset before
-running the notebook (default:
-`data/datasets/nobel-eu_140_10_200_50_200_ai100_c1_seed0.nc`, see naming above):
+To use either notebook, generate a dataset first (default path matches
+`generate_dataset_nobel_eu_140.yml`):
 
 ```bash
 uv run qot-aging generate --config configs/dataset/generate_dataset_nobel_eu_140.yml
 ```
 
-To execute from the CLI without rewriting the tracked notebook, write the
-executed copy under `data/notebooks/`:
+To execute without overwriting a tracked notebook:
 
 ```bash
 uv run --group notebook jupyter nbconvert \
   --to notebook --execute --output-dir data/notebooks \
-  notebooks/explore_dataset.ipynb
-```
-
-To clear outputs again after a local interactive run:
-
-```bash
-uv run --group notebook jupyter nbconvert \
-  --ClearOutputPreprocessor.enabled=True \
-  --to notebook --inplace \
-  notebooks/explore_dataset.ipynb
+  notebooks/quickstart_dataset.ipynb
 ```
 
 ## Layout
 
 ```text
-configs/dataset/      run configurations
-notebooks/            dataset exploration notebook
-src/qot_aging/ config, network, policies, aging, runner, features, dataset, generate, calibrate, cli
-tests/                pytest suite
-data/                 outputs (not versioned)
+configs/dataset/   generate / calibrate YAML
+notebooks/         quickstart + full exploration
+src/qot_aging/     package (CLI: generate, calibrate)
+tests/             pytest suite
+data/              outputs (gitignored)
+  datasets/        .nc from generate
+  calibration/     CSVs from calibrate
+  figures/         plots from explore_dataset
+  notebooks/       executed notebook copies
 ```
 
 ## License
 
-GPL-3.0-or-later, as optical-networking-gym. See `LICENSE`.
-
+GPL-3.0-or-later. See `LICENSE`.
 
 ## Development
+
+```bash
 uv sync --group dev
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy
 uv run pytest
+```
+
+Strip notebook outputs before committing:
+
+```bash
+uv run --group notebook jupyter nbconvert \
+  --ClearOutputPreprocessor.enabled=True \
+  --inplace notebooks/quickstart_dataset.ipynb notebooks/explore_dataset.ipynb
+```
