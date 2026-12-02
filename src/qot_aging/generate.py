@@ -50,8 +50,8 @@ HEURISTICS = (
     "Paths in k-shortest order (random order during bol_saturation); for each path, formats from "
     "the most to the least spectrally efficient, each at its first free block (first fit); the "
     "GSNR is evaluated at that slot only, for a channel qot_extra_slots wider than the lightpath "
-    "(2: the lightpath and two guard slots), and the lightpath is accepted if it is at least the "
-    "format threshold plus qot_margin_db; a format without a free block moves on to the next "
+    "(default 2: the lightpath and two guard slots), and the lightpath is accepted if its GSNR is at least the "
+    "modulation format threshold plus qot_margin_db; a format without a free block moves on to the next "
     "path. Blocked by QoT if some path had a free block, else by resources."
 )
 AGING = (

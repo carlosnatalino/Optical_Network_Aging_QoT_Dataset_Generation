@@ -27,8 +27,8 @@ COLUMNS = (
     "blocked",
     "blocked_resources",
     "blocked_qot",
-    "aging_events",
-    "aging_events_cumulative",
+    "aging_steps",
+    "aging_steps_cumulative",
     "amplifier_replacements",
 )
 
@@ -81,7 +81,7 @@ def run_calibrate(
     rows: list[dict[str, object]] = []
     cumulative = 0
     for phase, stats in measured:
-        cumulative += stats.aging_events
+        cumulative += stats.aging_steps
         rows.append(
             {
                 "phase": phase,
@@ -91,8 +91,8 @@ def run_calibrate(
                 "blocked": stats.blocked,
                 "blocked_resources": stats.blocked_resources,
                 "blocked_qot": stats.blocked_qot,
-                "aging_events": stats.aging_events,
-                "aging_events_cumulative": cumulative,
+                "aging_steps": stats.aging_steps,
+                "aging_steps_cumulative": cumulative,
                 "amplifier_replacements": stats.amplifier_replacements,
             }
         )

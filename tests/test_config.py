@@ -9,16 +9,30 @@ from pydantic import ValidationError
 from qot_aging.cli import _config_overrides, build_parser
 from qot_aging.config import CalibrationConfig, DatasetConfig, load_config
 
-from .conftest import CONFIG_DIR, SMOKE_CONFIG
+from .conftest import CONFIG_DIR, SMOKE_CONFIG, TNSM_2026_DIR
 
-DATASET_CONFIGS = sorted(p for p in CONFIG_DIR.glob("generate_dataset_*.yml") if p != SMOKE_CONFIG)
+ROOT_DATASET_CONFIGS = sorted(
+    p for p in CONFIG_DIR.glob("generate_dataset_*.yml") if p != SMOKE_CONFIG
+)
+TNSM_2025_CONFIGS = sorted(TNSM_2026_DIR.glob("generate_dataset_*.yml"))
 
 
-@pytest.mark.parametrize("path", DATASET_CONFIGS, ids=lambda p: p.stem)
+@pytest.mark.parametrize("path", ROOT_DATASET_CONFIGS, ids=lambda p: p.stem)
 def test_dataset_configs_load(path: Path) -> None:
     cfg = load_config(DatasetConfig, path)
     assert cfg.aging_cycles == 1
     assert cfg.episode_length == 1000
+
+
+@pytest.mark.parametrize("path", TNSM_2025_CONFIGS, ids=lambda p: p.stem)
+def test_tnsm_2026_configs_load(path: Path) -> None:
+    cfg = load_config(DatasetConfig, path)
+    assert cfg.aging_cycles == 1
+    assert cfg.episode_length == 1000
+    assert cfg.bol_saturation_episodes == 10
+    assert cfg.bol_capture_episodes == 200
+    assert cfg.aging_saturation_episodes == 50
+    assert cfg.aging_capture_episodes == 200
 
 
 def test_a_capture_shorter_than_the_burn_in_is_allowed() -> None:
@@ -78,12 +92,11 @@ def test_calibration_flags() -> None:
 
 
 def test_file_names_identify_the_run() -> None:
-    cfg = load_config(DatasetConfig, CONFIG_DIR / "generate_dataset_nobel_eu_140.yml")
+    study = TNSM_2026_DIR / "generate_dataset_nobel_eu_140.yml"
+    cfg = load_config(DatasetConfig, study)
     assert cfg.file_stem == "nobel-eu_140_10_200_50_200_ai100_c1_seed0"
     args = build_parser().parse_args(shlex.split("generate -mi 1000"))
-    cfg = load_config(
-        DatasetConfig, CONFIG_DIR / "generate_dataset_nobel_eu_140.yml", _config_overrides(args)
-    )
+    cfg = load_config(DatasetConfig, study, _config_overrides(args))
     assert cfg.file_stem == "nobel-eu_140_10_200_50_200_ai100_mi1000_c1_seed0"
     calibration = CalibrationConfig.model_validate({"maintenance_interval": 500})
     assert calibration.file_stem == "nobel-eu_140_s1000_ai100_mi500_seed0"

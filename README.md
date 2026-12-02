@@ -26,19 +26,21 @@ optical-networking-gym is pinned to an exact commit, `faa6f98`, in
 ## Generating datasets
 
 ```bash
-uv run qot-aging generate --config configs/dataset/generate_dataset_nobel_eu_140.yml
+uv run qot-aging generate --config configs/dataset/tnsm_2026/generate_dataset_nobel_eu_140.yml
 ```
 
-`configs/dataset/` holds the configurations of the study:
+`configs/dataset/tnsm_2026/` holds the load matrix used in [1]:
 
-- nobel-eu at 140 Erlang
-- germany50 at 500 Erlang
-- `generate_dataset_nobel_eu_140_small.yml` and `generate_dataset_smoke.yml` for quick runs
+- nobel-eu at 60 / 100 / 140  Erlang
+- germany50 at 400 / 450 / 500 Erlang
+
+`generate_dataset_nobel_eu_140_small.yml` and `generate_dataset_smoke.yml` stay at `configs/dataset/` for quick runs.
 
 Several configurations can run in parallel:
 
 ```bash
-uv run qot-aging generate --workers 2 --config configs/dataset/generate_dataset_nobel_eu_140.yml configs/dataset/generate_dataset_germany_500.yml
+uv run qot-aging generate --workers 2 \
+  --config configs/dataset/tnsm_2026/*.yml
 ```
 
 CLI flags override the YAML (`uv run qot-aging generate --help`). Parameter meanings and defaults are in `src/qot_aging/config.py`. Each run writes a single netCDF-4 file to `data/datasets/`. The stem encodes the run parameters:
@@ -90,7 +92,7 @@ Use `ds.captured == 1` to compare BoL with aged networks.
 5. A blocked request is counted as blocked by QoT if some path had a free block, and by resources otherwise.
 
 **Aging.** During `aging_saturation`, every `aging_interval` arrivals one aging
-event fires. Each event changes two independently drawn spans (uniform link,
+step fires. Each step changes two independently drawn spans (uniform link,
 then uniform span of that link; both draws may hit the same span):
 
 - Fibre loss: total loss raised by U(`aging_attenuation_increase_db`) dB (default 0.01–0.05).
@@ -98,6 +100,8 @@ then uniform span of that link; both draws may hit the same span):
   up to `aging_max_noise_figure_db` (default 5.5); amplifiers already at the maximum are skipped.
 
 Aging accumulates over the cycles; capture phases do not age the network.
+
+Each such step is stored as two `aging_event` rows (fibre and amplifier; NF may be skipped at the cap).
 
 **Amplifier maintenance (optional; `maintenance_interval: 0` disables it).**
 With `maintenance_interval: N` (`-mi N`), at every arrival of an aging saturation phase whose request index is a multiple of `N`, every amplifier whose noise figure is at least `maintenance_noise_figure_threshold_db` (default 5.5 dB) is replaced by a new one at `maintenance_replacement_noise_figure_db` (default 4.5 dB, the `jocn_benchmark` BoL NF). 
@@ -206,7 +210,7 @@ To use either notebook, generate a dataset first (default path matches
 `generate_dataset_nobel_eu_140.yml`):
 
 ```bash
-uv run qot-aging generate --config configs/dataset/generate_dataset_nobel_eu_140.yml
+uv run qot-aging generate --config configs/dataset/tnsm_2026/generate_dataset_nobel_eu_140.yml
 ```
 
 To execute without overwriting a tracked notebook:
@@ -220,15 +224,16 @@ uv run --group notebook jupyter nbconvert \
 ## Layout
 
 ```text
-configs/dataset/   generate / calibrate YAML
-notebooks/         quickstart + full exploration
-src/qot_aging/     package (CLI: generate, calibrate)
-tests/             pytest suite
-data/              outputs (gitignored)
-  datasets/        .nc from generate
-  calibration/     CSVs from calibrate
-  figures/         plots from explore_dataset
-  notebooks/       executed notebook copies
+configs/dataset/     smoke / small YAML; study folders below
+  tnsm_2026/         2026 TNSM load-matrix generate YAML
+notebooks/           quickstart + full exploration
+src/qot_aging/       package (CLI: generate, calibrate)
+tests/               pytest suite
+data/                outputs (gitignored)
+  datasets/          .nc from generate
+  calibration/       CSVs from calibrate
+  figures/           plots from explore_dataset
+  notebooks/         executed notebook copies
 ```
 
 ## License

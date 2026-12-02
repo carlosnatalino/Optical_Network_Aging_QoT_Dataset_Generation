@@ -37,7 +37,7 @@ class PhaseStats:
     accepted: int = 0
     blocked_resources: int = 0
     blocked_qot: int = 0
-    aging_events: int = 0
+    aging_steps: int = 0
     amplifier_replacements: int = 0
     samples: int = 0
     gsnr_min_db: float = math.nan
@@ -117,7 +117,7 @@ class StreamRunner:
                     self.aging_events.extend(
                         aging.age(self.env, request_index=request.request_index, cycle=cycle)
                     )
-                    stats.aging_events += 1
+                    stats.aging_steps += 1
                 if (
                     aging is not None
                     and maintenance is not None
@@ -185,7 +185,7 @@ class StreamRunner:
             stats.blocked,
             stats.blocked_resources,
             stats.blocked_qot,
-            stats.aging_events,
+            stats.aging_steps,
             stats.amplifier_replacements,
             stats.samples,
         )

@@ -59,7 +59,7 @@ def test_run_structure(ds: xr.Dataset) -> None:
         SMOKE_CFG.aging_cycles * SMOKE_CFG.aging_saturation_episodes * SMOKE_CFG.episode_length
     )
     expected_steps = aging_phase_arrivals // SMOKE_CFG.aging_interval
-    assert int(ds["phase_aging_events"].sum()) == expected_steps
+    assert int(ds["phase_aging_steps"].sum()) == expected_steps
     assert ds.sizes["aging_event"] == 2 * expected_steps
 
 
@@ -199,7 +199,7 @@ def test_calibration_writes_the_table(tmp_path: Path, capsys: pytest.CaptureFixt
     with (tmp_path / "nobel-eu_140_s100_ai10_seed0.csv").open() as handle:
         rows = list(csv.DictReader(handle))
     assert [row["cycle"] for row in rows] == [str(c) for c in range(11)]
-    assert rows[-1]["aging_events_cumulative"] == "100"
+    assert rows[-1]["aging_steps_cumulative"] == "100"
     assert "Every 10th cycle" in capsys.readouterr().out
 
 

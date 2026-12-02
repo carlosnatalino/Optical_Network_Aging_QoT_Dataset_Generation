@@ -12,6 +12,7 @@ from qot_aging.policies import make_shortest_path_policy
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_DIR = ROOT / "configs" / "dataset"
+TNSM_2026_DIR = CONFIG_DIR / "tnsm_2026"
 SMOKE_CONFIG = CONFIG_DIR / "generate_dataset_smoke.yml"
 
 
