@@ -26,13 +26,15 @@ optical-networking-gym is pinned to an exact commit, `faa6f98`, in
 ## Generating datasets
 
 ```bash
-uv run qot-aging generate --config configs/dataset/tnsm_2026/generate_dataset_nobel_eu_140.yml
+uv run qot-aging generate --config configs/dataset/tnsm_2026_short/generate_dataset_nobel_eu_140.yml
 ```
 
-`configs/dataset/tnsm_2026/` holds the load matrix used in [1]:
+`configs/dataset/tnsm_2026_short/` holds the short load matrix (`aging_cycles: 1`, maintenance off → `data/datasets/tnsm_2026_short/`):
 
 - nobel-eu at 60 / 100 / 140  Erlang
 - germany50 at 400 / 450 / 500 Erlang
+
+`configs/dataset/tnsm_2026_long/` is the long campaign aligned with the TNSM evaluation aging budget (`aging_cycles: 40`, `maintenance_interval: 1000`, same sat/cap lengths). Outputs go to `data/datasets/tnsm_2026_long/`. The main matrix uses `aging_interval: 100` (`d100`); `nobel_eu_100_ai80` / `ai120` are a thin aging-rate arm at one load.
 
 `generate_dataset_nobel_eu_140_small.yml` and `generate_dataset_smoke.yml` stay at `configs/dataset/` for quick runs.
 
@@ -40,10 +42,13 @@ Several configurations can run in parallel:
 
 ```bash
 uv run qot-aging generate --workers 2 \
-  --config configs/dataset/tnsm_2026/*.yml
+  --config configs/dataset/tnsm_2026_short/*.yml
+
+uv run qot-aging generate --workers 2 \
+  --config configs/dataset/tnsm_2026_long/*.yml
 ```
 
-CLI flags override the YAML (`uv run qot-aging generate --help`). Parameter meanings and defaults are in `src/qot_aging/config.py`. Each run writes a single netCDF-4 file to `data/datasets/`. The stem encodes the run parameters:
+CLI flags override the YAML (`uv run qot-aging generate --help`). Parameter meanings and defaults are in `src/qot_aging/config.py`. Each run writes a single netCDF-4 file under `output_dir` (default `data/datasets/`). The stem encodes the run parameters:
 
 ```text
 <topology>_<load>_<bol sat>_<bol cap>_<aging sat>_<aging cap>_ai<interval>[_mi<maintenance>]_c<cycles>_seed<seed>.nc
@@ -130,17 +135,23 @@ All parameters, including the aging ranges, are configuration keys (see
 
 ## Load calibration
 
-`calibrate` measures how blocking grows as the network ages (to choose study loads):
+`calibrate` measures how blocking grows as the network ages (to choose study loads).
+Pass flags to `qot-aging calibrate`. Phases:
 
 1. BoL saturation;
 2. one measured BoL phase (cycle 0);
 3. `-acyc` cycles of `-asat` episodes aging every `-ai` arrivals
    (with `-mi`, worn amplifiers are replaced; CSV column `amplifier_replacements`).
+   There is no capture phase (unlike `generate`).
 
-Writes a table to `data/calibration/`. Example:
+Writes a table to `data/calibration/` (stem encodes topology, load, episode length,
+`ai`, optional `mi`, and seed). Cheap probe (short phases, many cycles):
 
 ```bash
-uv run qot-aging calibrate -t nobel-eu -l 140 -s 1000 -ai 10 -bsat 10 -bcap 1 -asat 1 -acyc 60
+uv run qot-aging calibrate -t nobel-eu -l 140 -s 1000 -ai 100 -bsat 10 -bcap 1 -asat 1 -acyc 60
+
+uv run qot-aging calibrate -t germany50 -l 450 -s 1000 -ai 100 -bsat 10 -bcap 1 -asat 1 -acyc 60
+
 ```
 
 Sweep load, topology, or aging rate by changing `-l`, `-t`, and `-ai`.
@@ -149,8 +160,11 @@ CLI flags: `uv run qot-aging calibrate --help`; parameters: `src/qot_aging/confi
 In the created table:
 - `blocking_ratio` is the ratio of blocked requests to arrivals in each cycle.
 - `av_blocking_rate` is the mean, over the arrivals of the cycle, of the running blocking rate of the episode.
+- `aging_steps` / `aging_steps_cumulative` count aging steps.
 
-Use short phases and many `-acyc` cycles to probe blocking cheaply; pick study loads (and aging depth) from the CSV, then run `generate` with longer capture phases.
+Use short phases and many `-acyc` cycles to probe blocking cheaply; pick study loads
+(and aging depth) from the CSV, then run `generate` (e.g. `tnsm_2026_short` or
+`tnsm_2026_long`) with longer capture phases.
 
 ## The dataset
 
@@ -210,7 +224,7 @@ To use either notebook, generate a dataset first (default path matches
 `generate_dataset_nobel_eu_140.yml`):
 
 ```bash
-uv run qot-aging generate --config configs/dataset/tnsm_2026/generate_dataset_nobel_eu_140.yml
+uv run qot-aging generate --config configs/dataset/tnsm_2026_short/generate_dataset_nobel_eu_140.yml
 ```
 
 To execute without overwriting a tracked notebook:
@@ -225,12 +239,15 @@ uv run --group notebook jupyter nbconvert \
 
 ```text
 configs/dataset/     smoke / small YAML; study folders below
-  tnsm_2026/         2026 TNSM load-matrix generate YAML
+  tnsm_2026_short/   short load-matrix generate YAML (c1, no maintenance)
+  tnsm_2026_long/    long campaign (c40, mi1000) + aging-rate arm
 notebooks/           quickstart + full exploration
 src/qot_aging/       package (CLI: generate, calibrate)
 tests/               pytest suite
 data/                outputs (gitignored)
-  datasets/          .nc from generate
+  datasets/
+    tnsm_2026_short/ .nc from the short campaign
+    tnsm_2026_long/  .nc from the long campaign
   calibration/       CSVs from calibrate
   figures/           plots from explore_dataset
   notebooks/         executed notebook copies

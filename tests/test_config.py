@@ -9,12 +9,13 @@ from pydantic import ValidationError
 from qot_aging.cli import _config_overrides, build_parser
 from qot_aging.config import CalibrationConfig, DatasetConfig, load_config
 
-from .conftest import CONFIG_DIR, SMOKE_CONFIG, TNSM_2026_DIR
+from .conftest import CONFIG_DIR, SMOKE_CONFIG, TNSM_2026_LONG_DIR, TNSM_2026_SHORT_DIR
 
 ROOT_DATASET_CONFIGS = sorted(
     p for p in CONFIG_DIR.glob("generate_dataset_*.yml") if p != SMOKE_CONFIG
 )
-TNSM_2025_CONFIGS = sorted(TNSM_2026_DIR.glob("generate_dataset_*.yml"))
+TNSM_2026_SHORT_CONFIGS = sorted(TNSM_2026_SHORT_DIR.glob("generate_dataset_*.yml"))
+TNSM_2026_LONG_CONFIGS = sorted(TNSM_2026_LONG_DIR.glob("generate_dataset_*.yml"))
 
 
 @pytest.mark.parametrize("path", ROOT_DATASET_CONFIGS, ids=lambda p: p.stem)
@@ -24,8 +25,8 @@ def test_dataset_configs_load(path: Path) -> None:
     assert cfg.episode_length == 1000
 
 
-@pytest.mark.parametrize("path", TNSM_2025_CONFIGS, ids=lambda p: p.stem)
-def test_tnsm_2026_configs_load(path: Path) -> None:
+@pytest.mark.parametrize("path", TNSM_2026_SHORT_CONFIGS, ids=lambda p: p.stem)
+def test_tnsm_2026_short_configs_load(path: Path) -> None:
     cfg = load_config(DatasetConfig, path)
     assert cfg.aging_cycles == 1
     assert cfg.episode_length == 1000
@@ -33,6 +34,24 @@ def test_tnsm_2026_configs_load(path: Path) -> None:
     assert cfg.bol_capture_episodes == 200
     assert cfg.aging_saturation_episodes == 50
     assert cfg.aging_capture_episodes == 200
+    assert cfg.maintenance_interval == 0
+    assert cfg.output_dir == Path("data/datasets/tnsm_2026_short")
+
+
+@pytest.mark.parametrize("path", TNSM_2026_LONG_CONFIGS, ids=lambda p: p.stem)
+def test_tnsm_2026_long_configs_load(path: Path) -> None:
+    cfg = load_config(DatasetConfig, path)
+    assert cfg.aging_cycles == 40
+    assert cfg.maintenance_interval == 1000
+    assert cfg.episode_length == 1000
+    assert cfg.bol_saturation_episodes == 10
+    assert cfg.bol_capture_episodes == 200
+    assert cfg.aging_saturation_episodes == 50
+    assert cfg.aging_capture_episodes == 200
+    assert cfg.output_dir == Path("data/datasets/tnsm_2026_long")
+    assert cfg.aging_interval in (80, 100, 120)
+    assert "_mi1000_" in cfg.file_stem
+    assert "_c40_" in cfg.file_stem
 
 
 def test_a_capture_shorter_than_the_burn_in_is_allowed() -> None:
@@ -92,11 +111,14 @@ def test_calibration_flags() -> None:
 
 
 def test_file_names_identify_the_run() -> None:
-    study = TNSM_2026_DIR / "generate_dataset_nobel_eu_140.yml"
+    study = TNSM_2026_SHORT_DIR / "generate_dataset_nobel_eu_140.yml"
     cfg = load_config(DatasetConfig, study)
     assert cfg.file_stem == "nobel-eu_140_10_200_50_200_ai100_c1_seed0"
     args = build_parser().parse_args(shlex.split("generate -mi 1000"))
     cfg = load_config(DatasetConfig, study, _config_overrides(args))
     assert cfg.file_stem == "nobel-eu_140_10_200_50_200_ai100_mi1000_c1_seed0"
+    long_study = TNSM_2026_LONG_DIR / "generate_dataset_nobel_eu_140.yml"
+    long_cfg = load_config(DatasetConfig, long_study)
+    assert long_cfg.file_stem == "nobel-eu_140_10_200_50_200_ai100_mi1000_c40_seed0"
     calibration = CalibrationConfig.model_validate({"maintenance_interval": 500})
     assert calibration.file_stem == "nobel-eu_140_s1000_ai100_mi500_seed0"

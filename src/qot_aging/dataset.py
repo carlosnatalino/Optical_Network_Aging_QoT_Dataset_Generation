@@ -13,7 +13,7 @@ Format choices (interoperability first, then size):
   every netCDF-4/HDF5 reader supports without plugins;
 * the smallest exact integer types, int8 instead of booleans (with
   ``flag_values``/``flag_meanings``), and centre frequencies packed as int16
-  with CF ``scale_factor``/``add_offset`` (exact on the slot grid: 
+  with CF ``scale_factor``/``add_offset`` (exact on the slot grid:
     ``scale_factor`` = ``frequency_slot_bandwidth_hz`` / 2),
   which netCDF readers unpack to Hz;
 * the variable-length list of co-propagating channels of every sample as a CF
@@ -168,7 +168,10 @@ COORDINATE_ATTRS: dict[str, dict[str, str]] = {
         "long_name": "span id",
         "description": "Spans of all links, link by link, from each link's source.",
     },
-    "path": {"long_name": "path id", "description": "k-shortest path records (one direction per node pair and rank; reverse travel uses `route_reversed`)."},
+    "path": {
+        "long_name": "path id",
+        "description": "k-shortest path records (one direction per node pair and rank; reverse travel uses `route_reversed`).",
+    },
     "modulation": {
         "long_name": "modulation format",
         "description": "Modulation formats, from the least to the most spectrally efficient.",

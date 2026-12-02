@@ -1,7 +1,7 @@
 """Features of every accepted lightpath of a run, and the blocked requests.
 
-Every arrival is recorded: accepted requests as samples (all phases, saturation included), 
-blocked requests in the ``blocked`` table. A sample is taken right before the 
+Every arrival is recorded: accepted requests as samples (all phases, saturation included),
+blocked requests in the ``blocked`` table. A sample is taken right before the
 lightpath is provisioned, so the network state is the one the heuristic saw:
 the new lightpath is not part of the link occupancy nor of the co-propagating channels.
 
@@ -78,7 +78,7 @@ BLOCKED_BY_QOT = 1
 COPROPAGATING_COLUMNS: dict[str, str] = {
     "copropagating_sample": "i",
     "copropagating_link": "h",
-    "copropagating_frequency_code": "h", # 2 * slot_start + num_slots (lightpath only, no qot_extra)
+    "copropagating_frequency_code": "h",  # 2 * slot_start + num_slots (lightpath only, no qot_extra)
     "copropagating_num_slots": "h",
 }
 
