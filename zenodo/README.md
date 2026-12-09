@@ -1,0 +1,91 @@
+# QoT Estimation Dataset under Concept Drift from Network Aging in Optical Networks
+
+Simulated quality-of-transmission (QoT) samples for elastic optical networks under progressive physical-layer aging. Fibre attenuation and amplifier noise figure increase over the network lifetime, so the joint distribution of lightpath features and GSNR shifts relative to beginning-of-life (BoL) conditions. The data support research on concept drift in QoT estimation.
+
+Each `.nc` file holds one continuous stream of lightpath requests: BoL saturation and capture, then successive aging cycles (optional amplifier maintenance). Accepted lightpaths are stored with routing, spectrum, network-state, and co-propagating-channel features plus GSNR targets; blocked requests and aging events are recorded as well.
+
+## Layout
+
+```text
+tnsm_2026_short/   short load matrix (aging_cycles = 1, maintenance off)
+tnsm_2026_long/    long campaign (aging_cycles = 40, maintenance_interval = 1000)
+                   plus varying aging-rate at nobel-eu load 100 (ai80 / ai120)
+README.md          this file
+DESCRIPTION.md     Zenodo abstract text
+LICENSE            Creative Commons Attribution 4.0 International
+```
+
+Topologies and loads (SNDlib [3], loaded via optical-networking-gym):
+
+- Nobel-EU (28 nodes, 41 links): 60 / 100 / 140 Erlang
+- Germany50 (50 nodes, 88 links): 400 / 450 / 500 Erlang
+
+## File naming
+
+Each run is one netCDF-4 file. The stem encodes the configuration:
+
+```text
+<topology>_<load>_<bol_sat>_<bol_cap>_<aging_sat>_<aging_cap>_ai<interval>[_mi<maintenance>]_c<cycles>_seed<seed>.nc
+
+nobel-eu_140_10_200_50_200_ai100_mi1000_c40_seed0.nc
+|        |   |  |   |  |   |     |      |  +- seed
+|        |   |  |   |  |   |     |      +---- aging_cycles
+|        |   |  |   |  |   |     +----------- maintenance_interval (omitted when off)
+|        |   |  |   |  |   +----------------- aging_interval
+|        |   |  |   |  +--------------------- aging_capture_episodes
+|        |   |  |   +------------------------ aging_saturation_episodes
+|        |   |  +---------------------------- bol_capture_episodes
+|        |   +------------------------------- bol_saturation_episodes
+|        +----------------------------------- load (Erlang)
++-------------------------------------------- topology_name
+```
+
+Short-campaign files omit `_mi...` (maintenance off), e.g. `nobel-eu_140_10_200_50_200_ai100_c1_seed0.nc`.
+## How to open
+
+```python
+import xarray as xr
+
+ds = xr.open_dataset("tnsm_2026_long/nobel-eu_140_10_200_50_200_ai100_mi1000_c40_seed0.nc")
+# Steady-state BoL and aged capture samples (skip burn-in):
+steady = ds.sel(sample=ds.captured == 1)
+```
+
+Files are netCDF-4 (HDF5) with CF-1.11 and ACDD-1.3 metadata, deflate level 5 and byte shuffle. Readable with xarray, netCDF tools, MATLAB, R, and Julia. Centre frequencies use CF `scale_factor` / `add_offset` and unpack to Hz on open with CF-aware readers.
+
+## What is in a file
+
+Everything needed to interpret a run is inside the file:
+
+- Variables have `long_name` and `description`; most also have `units`.
+- Global attributes include the validated config (`config_json`), gym scenario (`scenario_config_json`), topology, QoT / heuristic / aging models, and software versions (including the optical-networking-gym commit).
+
+Main dimensions:
+
+| Dimension | Content |
+|---|---|
+| `sample` | Accepted lightpaths in time order (features + GSNR targets) |
+| `blocked` | Blocked requests (resources or QoT) |
+| `copropagating` | Co-propagating channels per sample (CF contiguous ragged array) |
+| `cycle` | Frozen span state after each saturation (BoL = cycle 0) |
+| `aging_event` | Fibre loss, amplifier NF aging, and amplifier replacements |
+| `phase` | Phase summary (arrivals, blocking, GSNR range, ...) |
+| `node`, `link`, `span`, `path`, `modulation` | Network and format tables |
+
+For concept-drift studies, compare BoL and aged samples with `captured == 1`.
+
+## Provenance
+
+- Generator: GitHub repository for `qot-aging` (commit TODO: replace with SHA).
+- Simulator: [optical-networking-gym](https://github.com/carlosnatalino/optical-networking-gym), pinned to `faa6f98`.
+- Physical layer: gym `jocn_benchmark` preset (closed-form GN model with EGN correction).
+
+## Related publications
+
+1. C. Natalino et al., "Optical Networking Gym: an open-source toolkit for resource assignment problems in optical networks," *J. Opt. Commun. Netw.*, vol. 16, no. 12, pp. G40-G51, Dec. 2024, doi: 10.1364/JOCN.532850.
+2. P. Lechowicz, C. Natalino, and P. Monti, "Addressing domain shift with sequential transfer learning and residual compensation for QoT estimation in optical networks," *IEEE Trans. Netw. Service Manag.*, doi: 10.1109/TNSM.2026.3760057.
+3. S. Orlowski, M. Pioro, A. Tomaszewski, and R. Wessaly, "SNDlib 1.0--Survivable Network Design Library," *Networks*, vol. 55, no. 3, pp. 276-286, 2010, doi: 10.1002/net.20371.
+
+## License
+
+This dataset is licensed under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/) (CC BY 4.0). See `LICENSE`.
