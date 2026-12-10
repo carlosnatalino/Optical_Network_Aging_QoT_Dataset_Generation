@@ -14,9 +14,9 @@ from dataclasses import dataclass, field
 import numpy as np
 from optical_networking_gym.envs import OpticalEnv
 
-from .aging import AgingEvent, AgingModel
+from .aging import AgingEvent, AgingModel, AmplifierMaintenance
 from .features import SampleRecorder
-from .policies import Policy
+from .policies import RMSAPolicy
 
 log = logging.getLogger(__name__)
 
@@ -37,7 +37,8 @@ class PhaseStats:
     accepted: int = 0
     blocked_resources: int = 0
     blocked_qot: int = 0
-    aging_events: int = 0
+    aging_steps: int = 0
+    amplifier_replacements: int = 0
     samples: int = 0
     gsnr_min_db: float = math.nan
     gsnr_max_db: float = math.nan
@@ -69,19 +70,22 @@ class StreamRunner:
         kind: str,
         cycle: int,
         episodes: int,
-        policy: Policy,
+        policy: RMSAPolicy,
         policy_name: str,
         aging: AgingModel | None = None,
         aging_interval: int = 0,
+        maintenance: AmplifierMaintenance | None = None,
+        maintenance_interval: int = 0,
         recorder: SampleRecorder | None = None,
         phase_index: int = 0,
-        capture: bool = False,
-        warmup_episodes: int = 0,
+        mark_captured: bool = False,
+        burn_in_episodes: int = 0,
     ) -> PhaseStats:
         """Serve ``episodes`` episodes. With a ``recorder``, every accepted
         lightpath and every blocked request of the phase is recorded; in a
-        ``capture`` phase, the samples after ``warmup_episodes`` episodes are
-        flagged ``captured``."""
+        ``mark_captured`` phase, the samples after ``burn_in_episodes`` episodes are
+        flagged ``captured``. ``maintenance`` runs only together with ``aging``,
+        after the aging event of the same request."""
         simulator = self.env.simulator
         stats = PhaseStats(
             name=name,
@@ -89,14 +93,14 @@ class StreamRunner:
             cycle=cycle,
             policy=policy_name,
             aging=aging is not None,
-            recorded=capture,
+            recorded=mark_captured,
             first_request=self.next_request,
             episodes=episodes,
         )
         rate_sum = 0.0
         for episode in range(episodes):
             episode_index = self.next_request // self.episode_length
-            captured = capture and episode >= warmup_episodes
+            captured = mark_captured and episode >= burn_in_episodes
             processed = blocked = 0
             for _ in range(self.episode_length):
                 if self.next_request >= self.total_arrivals:
@@ -104,12 +108,26 @@ class StreamRunner:
                         "the run asks for more arrivals than the environment was built for"
                     )
                 request = simulator.current_request
-                assert request is not None and request.request_index == self.next_request
+                if request is None or request.request_index != self.next_request:
+                    raise RuntimeError(
+                        f"expected request {self.next_request}, got "
+                        f"{None if request is None else request.request_index}"
+                    )
                 if aging is not None and request.request_index % aging_interval == 0:
                     self.aging_events.extend(
                         aging.age(self.env, request_index=request.request_index, cycle=cycle)
                     )
-                    stats.aging_events += 1
+                    stats.aging_steps += 1
+                if (
+                    aging is not None
+                    and maintenance is not None
+                    and request.request_index % maintenance_interval == 0
+                ):
+                    replaced = maintenance.maintain(
+                        self.env, request_index=request.request_index, cycle=cycle
+                    )
+                    self.aging_events.extend(replaced)
+                    stats.amplifier_replacements += len(replaced)
                 decision = policy(self.env)
                 if recorder is not None:
                     recorder.record(
@@ -160,13 +178,15 @@ class StreamRunner:
         if stats.arrivals:
             stats.mean_episode_blocking_rate = rate_sum / stats.arrivals
         log.info(
-            "%s finished: %d arrivals, blocked %d (resources %d, QoT %d), %d aging events, %d samples",
+            "%s finished: %d arrivals, blocked %d (resources %d, QoT %d), %d aging events, "
+            "%d amplifier replacements, %d samples",
             name,
             stats.arrivals,
             stats.blocked,
             stats.blocked_resources,
             stats.blocked_qot,
-            stats.aging_events,
+            stats.aging_steps,
+            stats.amplifier_replacements,
             stats.samples,
         )
         return stats

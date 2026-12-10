@@ -1,9 +1,9 @@
 """Features of every accepted lightpath of a run, and the blocked requests.
 
-Every arrival of the run is recorded: an accepted request as a sample (all
-phases, saturation included), a blocked one in the ``blocked`` table. A sample is taken right before the accepted lightpath is provisioned, so the
-network state is the one the heuristic saw: the new lightpath is not part of
-the link occupancy nor of the co-propagating channels.
+Every arrival is recorded: accepted requests as samples (all phases, saturation included),
+blocked requests in the ``blocked`` table. A sample is taken right before the
+lightpath is provisioned, so the network state is the one the heuristic saw:
+the new lightpath is not part of the link occupancy nor of the co-propagating channels.
 
 Columns are accumulated in typed ``array.array`` buffers: a full run records
 hundreds of thousands of samples and millions of co-propagating channels.
@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 from optical_networking_gym.envs import OpticalEnv
 
-from .policies import Decision
+from .policies import RMSADecision
 
 # Column name -> array typecode ("b" int8, "h" int16, "i" int32, "q" int64,
 # "f" float32, "d" float64).
@@ -41,7 +41,7 @@ SAMPLE_COLUMNS: dict[str, str] = {
     "route_link_length_max_km": "d",
     "route_hops": "b",
     "route_spans": "h",
-    "frequency_code": "h",  # 2 * slot_start + QoT channel width (centre frequency, see dataset.py)
+    "frequency_code": "h",  # 2 * slot_start + qot_num_slots (QoT-check width); see dataset.py
     "spectral_efficiency": "b",
     "modulation_index": "b",
     "slot_start": "h",
@@ -78,7 +78,7 @@ BLOCKED_BY_QOT = 1
 COPROPAGATING_COLUMNS: dict[str, str] = {
     "copropagating_sample": "i",
     "copropagating_link": "h",
-    "copropagating_frequency_code": "h",
+    "copropagating_frequency_code": "h",  # 2 * slot_start + num_slots (lightpath only, no qot_extra)
     "copropagating_num_slots": "h",
 }
 
@@ -102,19 +102,25 @@ class SampleRecorder:
     def record(
         self,
         env: OpticalEnv,
-        decision: Decision,
+        decision: RMSADecision,
         *,
         cycle: int,
         episode: int,
         phase: int,
         captured: bool,
     ) -> None:
-        """Record the ``decision`` for the current request (before ``step``): a
-        sample if it is accepted, a row of the blocked table otherwise."""
+        """Record the ``decision`` for the current request (before ``step``).
+
+        Accepted -> sample + copropagating rows (one per established channel per
+        route hop from the source). Blocked -> one ``blocked`` row.
+        """
         simulator = env.simulator
         state = simulator.state
         request = simulator.current_request
-        assert state is not None and request is not None
+        if state is None or request is None:
+            raise RuntimeError(
+                "simulator state and current request are required to record a sample"
+            )
         if not decision.accepted:
             values = {
                 "blocked_request_index": request.request_index,
@@ -138,12 +144,8 @@ class SampleRecorder:
         topology = simulator.topology
         path = decision.path
         modulation = decision.modulation
-        assert (
-            state is not None
-            and request is not None
-            and path is not None
-            and modulation is not None
-        )
+        if path is None or modulation is None:
+            raise RuntimeError("accepted decision is missing path and modulation")
         index = len(self)
 
         # Links in the order of travel from the request's source (the gym keeps

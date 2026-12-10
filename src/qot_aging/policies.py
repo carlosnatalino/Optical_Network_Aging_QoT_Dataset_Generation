@@ -29,7 +29,7 @@ BlockedReason = Literal["resources", "qot"]
 
 
 @dataclass(frozen=True, slots=True)
-class Decision:
+class RMSADecision:
     """Outcome of a heuristic for the current request."""
 
     action: int
@@ -50,12 +50,12 @@ class Decision:
         return self.blocked_reason is None
 
 
-Policy = Callable[[OpticalEnv], Decision]
+RMSAPolicy = Callable[[OpticalEnv], RMSADecision]
 
 
-def first_fit_best_modulation(
+def _first_fit_best_modulation(
     env: OpticalEnv, path_order: Iterable[int], *, qot_extra_slots: int = 2
-) -> Decision:
+) -> RMSADecision:
     """First fit with the best feasible format over the paths in ``path_order``."""
     simulator = env.simulator
     context = simulator.heuristic_context()
@@ -105,7 +105,7 @@ def first_fit_best_modulation(
             if not qot.meets_threshold:
                 continue
             modulation_index = int(analysis.modulation_indices[offset])
-            return Decision(
+            return RMSADecision(
                 action=encode_action(
                     config,
                     path_index=path_index,
@@ -123,7 +123,7 @@ def first_fit_best_modulation(
                 snr_ase_db=float(qot.ase),
                 snr_nli_db=float(qot.nli),
             )
-    return Decision(
+    return RMSADecision(
         action=context.reject_action, blocked_reason="qot" if any_resources else "resources"
     )
 
@@ -132,22 +132,22 @@ def _path_count(env: OpticalEnv) -> int:
     return len(env.simulator.heuristic_context().analysis.paths)
 
 
-def shortest_available_path(qot_extra_slots: int = 2) -> Policy:
+def make_shortest_path_policy(qot_extra_slots: int = 2) -> RMSAPolicy:
     """Paths in k-shortest order."""
 
-    def policy(env: OpticalEnv) -> Decision:
-        return first_fit_best_modulation(
+    def policy(env: OpticalEnv) -> RMSADecision:
+        return _first_fit_best_modulation(
             env, range(_path_count(env)), qot_extra_slots=qot_extra_slots
         )
 
     return policy
 
 
-def random_available_path(rng: np.random.Generator, qot_extra_slots: int = 2) -> Policy:
+def random_available_path(rng: np.random.Generator, qot_extra_slots: int = 2) -> RMSAPolicy:
     """Paths in a random order drawn from ``rng`` for every request."""
 
-    def policy(env: OpticalEnv) -> Decision:
+    def policy(env: OpticalEnv) -> RMSADecision:
         order = (int(index) for index in rng.permutation(_path_count(env)))
-        return first_fit_best_modulation(env, order, qot_extra_slots=qot_extra_slots)
+        return _first_fit_best_modulation(env, order, qot_extra_slots=qot_extra_slots)
 
     return policy

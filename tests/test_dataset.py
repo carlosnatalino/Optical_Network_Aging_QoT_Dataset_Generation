@@ -8,18 +8,22 @@ import h5py
 import numpy as np
 import pytest
 import xarray as xr
+import yaml
 
-from tnsm_domainshift.cli import main
-from tnsm_domainshift.dataset import SCHEMA, copropagating_offsets
+from qot_aging.aging import KIND_AMPLIFIER_REPLACEMENT
+from qot_aging.cli import main
+from qot_aging.config import DatasetConfig, load_config
+from qot_aging.dataset import SCHEMA, copropagating_offsets
 
 from .conftest import SMOKE_CONFIG
 
-SMOKE_FILE = "nobel-eu_140_2_13_2_13_ai10_c2_seed0.nc"
+SMOKE_CFG = load_config(DatasetConfig, SMOKE_CONFIG)
+# SMOKE_FILE = "nobel-eu_140_2_13_2_13_ai10_c2_seed0.nc"
 
 
 def _generate(directory: Path) -> Path:
     assert main(["generate", "--config", str(SMOKE_CONFIG), "--output-dir", str(directory)]) == 0
-    return directory / SMOKE_FILE
+    return directory / f"{SMOKE_CFG.file_stem}.nc"
 
 
 @pytest.fixture(scope="module")
@@ -48,9 +52,15 @@ def test_run_structure(ds: xr.Dataset) -> None:
     # Every accepted lightpath of every phase is a sample.
     assert int(ds["phase_samples"].sum()) == int(ds["phase_accepted"].sum()) == ds.sizes["sample"]
     assert np.bincount(ds["sample_phase"].values).tolist() == ds["phase_samples"].values.tolist()
-    assert int(ds["phase_arrivals"].sum()) == ds.attrs["total_arrivals"] == 4_500
+    expected_arrivals = SMOKE_CFG.total_episodes * SMOKE_CFG.episode_length
+    assert int(ds["phase_arrivals"].sum()) == ds.attrs["total_arrivals"] == expected_arrivals
     # Two events (fibre + amplifier) every 10 arrivals of the aging phases.
-    assert ds.sizes["aging_event"] == 2 * int(ds["phase_aging_events"].sum()) == 2 * 2 * 20
+    aging_phase_arrivals = (
+        SMOKE_CFG.aging_cycles * SMOKE_CFG.aging_saturation_episodes * SMOKE_CFG.episode_length
+    )
+    expected_steps = aging_phase_arrivals // SMOKE_CFG.aging_interval
+    assert int(ds["phase_aging_steps"].sum()) == expected_steps
+    assert ds.sizes["aging_event"] == 2 * expected_steps
 
 
 def test_every_variable_is_documented(ds: xr.Dataset) -> None:
@@ -118,6 +128,46 @@ def test_aging_state_follows_the_event_log(ds: xr.Dataset) -> None:
     assert state.sizes == {"sample": ds.sizes["sample"], "span": ds.sizes["span"]}
 
 
+def test_maintenance_resets_worn_amplifiers(ds: xr.Dataset, tmp_path: Path) -> None:
+    config = tmp_path / "maintenance.yml"
+    maintenance = {
+        "maintenance_interval": 50,
+        "maintenance_noise_figure_threshold_db": 4.9,
+        "aging_max_noise_figure_db": 4.9,
+        "aging_noise_figure_increase_db": [0.4, 0.4],
+    }
+    config.write_text(
+        yaml.safe_dump({**SMOKE_CFG.model_dump(mode="json"), **maintenance}), encoding="utf-8"
+    )
+    assert main(["generate", "--config", str(config), "--output-dir", str(tmp_path)]) == 0
+    cfg = load_config(DatasetConfig, config)
+    with xr.open_dataset(tmp_path / f"{cfg.file_stem}.nc") as maintained:
+        maintained = maintained.load()
+    assert "_mi50_" in cfg.file_stem
+    kind = maintained["aging_event_kind"].values
+    replaced = kind == KIND_AMPLIFIER_REPLACEMENT
+    assert replaced.any()
+    assert int(maintained["phase_amplifier_replacements"].sum()) == int(replaced.sum())
+    assert (maintained["aging_event_request_index"].values[replaced] % 50 == 0).all()
+    assert (maintained["aging_event_value_after"].values[replaced] == 4.5).all()
+    # Same aging draws as without maintenance: only the replacements are added.
+    assert (kind != KIND_AMPLIFIER_REPLACEMENT).sum() == ds.sizes["aging_event"]
+    # Replaying the log (aging and replacements, in order) gives the stored state.
+    for cycle in (1, 2):
+        events = maintained.isel(
+            aging_event=np.flatnonzero(maintained["aging_event_cycle"].values <= cycle)
+        )
+        last: dict[tuple[str, int], float] = {}
+        for k, span, value in zip(
+            events["aging_event_kind"].values, events["aging_event_span"].values,
+            events["aging_event_value_after"].values, strict=True,
+        ):  # fmt: skip
+            table = "span_attenuation_db_per_km" if k == 0 else "span_noise_figure_db"
+            last[(table, int(span))] = value
+        for (table, span), value in last.items():
+            assert maintained[table].sel(cycle=cycle, span=span) == pytest.approx(value)
+
+
 def test_same_seed_same_dataset(ds: xr.Dataset, tmp_path: Path) -> None:
     with xr.open_dataset(_generate(tmp_path)) as again:
         xr.testing.assert_identical(ds.drop_attrs(), again.load().drop_attrs())
@@ -133,13 +183,13 @@ def test_calibration_writes_the_table(tmp_path: Path, capsys: pytest.CaptureFixt
             "100",
             "-ai",
             "10",
-            "-esb",
+            "-bsat",
             "2",
-            "-eb",
+            "-bcap",
             "1",
-            "-ea",
+            "-asat",
             "1",
-            "-na",
+            "-acyc",
             "10",
             "--output-dir",
             str(tmp_path),
@@ -149,7 +199,7 @@ def test_calibration_writes_the_table(tmp_path: Path, capsys: pytest.CaptureFixt
     with (tmp_path / "nobel-eu_140_s100_ai10_seed0.csv").open() as handle:
         rows = list(csv.DictReader(handle))
     assert [row["cycle"] for row in rows] == [str(c) for c in range(11)]
-    assert rows[-1]["aging_events_cumulative"] == "100"
+    assert rows[-1]["aging_steps_cumulative"] == "100"
     assert "Every 10th cycle" in capsys.readouterr().out
 
 
@@ -159,7 +209,7 @@ def test_every_arrival_is_recorded_once(ds: xr.Dataset) -> None:
     # Samples are in time order, with their episode, phase and arrival time.
     assert (np.diff(ds["request_index"].values) > 0).all()
     assert (np.diff(ds["arrival_time"].values) > 0).all()
-    assert (ds["sample_episode"] == ds["request_index"] // 100).all()
+    assert (ds["sample_episode"] == ds["request_index"] // SMOKE_CFG.episode_length).all()
     first = ds["phase_first_request"].values
     phase_of_request = np.searchsorted(first, ds["request_index"].values, side="right") - 1
     assert np.array_equal(phase_of_request, ds["sample_phase"].values)
@@ -170,14 +220,18 @@ def test_every_arrival_is_recorded_once(ds: xr.Dataset) -> None:
 
 
 def test_captured_flags_the_steady_state_capture_samples(ds: xr.Dataset) -> None:
+    ep = SMOKE_CFG.episode_length
+    burn_in = SMOKE_CFG.capture_burn_in_episodes
     capture = ds["phase_recorded"].values[ds["sample_phase"].values] == 1
-    after_warmup = (
+    after_burn_in = (
         ds["sample_episode"].values
-        - ds["phase_first_request"].values[ds["sample_phase"].values] // 100
-    ) >= 11
-    assert np.array_equal(ds["captured"].values == 1, capture & after_warmup)
-    # 2 flagged episodes (13 - 11 warm-up) of 100 arrivals in each capture phase, none blocked.
-    assert int(ds["captured"].sum()) == 3 * 200
+        - ds["phase_first_request"].values[ds["sample_phase"].values] // ep
+    ) >= burn_in
+    assert np.array_equal(ds["captured"].values == 1, capture & after_burn_in)
+    # Flagged episodes = capture length minus burn-in, per capture phase (none blocked in smoke).
+    flagged_eps = max(0, SMOKE_CFG.bol_capture_episodes - burn_in)
+    n_capture_phases = 1 + SMOKE_CFG.aging_cycles  # bol + each aging cycle
+    assert int(ds["captured"].sum()) == n_capture_phases * flagged_eps * ep
 
 
 def test_qot_check_noise_split(ds: xr.Dataset) -> None:

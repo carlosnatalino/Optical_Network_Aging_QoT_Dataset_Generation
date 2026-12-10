@@ -1,18 +1,18 @@
 [project]
-name = "tnsm-domainshift"
+name = "qot-aging"
 version = "0.1.0"
-description = "QoT datasets of an aging optical network (TNSM 2026 domain-shift study), built on optical-networking-gym"
+description = "Generator for QoT datasets of an aging optical network, built on optical-networking-gym"
 readme = "README.md"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
-keywords = ["optical networks", "quality of transmission", "network aging", "domain shift", "dataset"]
+keywords = ["optical networks", "quality of transmission", "network aging", "concept drift", "dataset"]
 authors = [
-    { name = "Carlos Natalino", email = "6130746+carlosnatalino@users.noreply.github.com" }
+    { name = "Carlos Natalino", email = "6130746+carlosnatalino@users.noreply.github.com" },
+    { name = "Piotr Lechowicz", email = "11458228+plechowicz@users.noreply.github.com"}
 ]
 requires-python = ">=3.14"
 dependencies = [
     "h5netcdf>=1.8.1",
-    "h5py>=3.16.0",
     "numpy>=2.5.3",
     "optical-networking-gym",
     "pydantic>=2.13.5",
@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [project.scripts]
-tnsm-domainshift = "tnsm_domainshift.cli:main"
+qot-aging = "qot_aging.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.12.23,<0.13.0"]
@@ -35,6 +35,7 @@ optical-networking-gym = { git = "https://github.com/carlosnatalino/optical-netw
 
 [dependency-groups]
 dev = [
+    "h5py>=3.16.0",
     "mypy>=2.4.0",
     "pytest>=9.1.1",
     "ruff>=0.16.10",
@@ -45,6 +46,7 @@ notebook = [
     "jupyterlab>=4.6.4",
     "matplotlib>=3.11.2",
     "nbconvert>=7.17.1",
+    "pandas>=3.0.6",
 ]
 
 [tool.ruff]

@@ -6,12 +6,14 @@ from typing import Any
 import pytest
 from optical_networking_gym.envs import OpticalEnv
 
-from tnsm_domainshift.config import DatasetConfig
-from tnsm_domainshift.network import build_env
-from tnsm_domainshift.policies import shortest_available_path
+from qot_aging.config import DatasetConfig
+from qot_aging.network import build_env
+from qot_aging.policies import make_shortest_path_policy
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_DIR = ROOT / "configs" / "dataset"
+TNSM_2026_SHORT_DIR = CONFIG_DIR / "tnsm_2026_short"
+TNSM_2026_LONG_DIR = CONFIG_DIR / "tnsm_2026_long"
 SMOKE_CONFIG = CONFIG_DIR / "generate_dataset_smoke.yml"
 
 
@@ -25,7 +27,7 @@ def make_env(arrivals: int = 2_000, **overrides: Any) -> OpticalEnv:
 def advance(env: OpticalEnv, arrivals: int) -> None:
     """Serve ``arrivals`` requests with the shortest-path heuristic."""
     for _ in range(arrivals):
-        env.step(shortest_available_path()(env).action)
+        env.step(make_shortest_path_policy()(env).action)
 
 
 @pytest.fixture

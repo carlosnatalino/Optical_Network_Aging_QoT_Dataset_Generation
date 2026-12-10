@@ -1,0 +1,11 @@
+seed: 0
+topology_name: nobel-eu
+bol_saturation_episodes: 10
+bol_capture_episodes: 200
+aging_saturation_episodes: 50
+aging_capture_episodes: 200
+load: 100
+episode_length: 1000
+aging_interval: 100
+aging_cycles: 1
+output_dir: data/datasets/tnsm_2026_short

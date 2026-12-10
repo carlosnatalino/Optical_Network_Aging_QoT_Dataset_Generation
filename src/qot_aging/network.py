@@ -33,7 +33,7 @@ def build_scenario_config(cfg: SimulationConfig, total_arrivals: int) -> Scenari
     """
     return build_scenario(
         SCENARIO_PRESET,
-        scenario_id=f"tnsm_aging_{cfg.topology_name}_load_{cfg.load:g}",
+        scenario_id=f"qot_aging_{cfg.topology_name}_load_{cfg.load:g}",
         topology_id=cfg.topology_name,
         load=float(cfg.load),
         launch_power_dbm=float(cfg.launch_power_dbm),

@@ -13,7 +13,8 @@ Format choices (interoperability first, then size):
   every netCDF-4/HDF5 reader supports without plugins;
 * the smallest exact integer types, int8 instead of booleans (with
   ``flag_values``/``flag_meanings``), and centre frequencies packed as int16
-  with CF ``scale_factor``/``add_offset`` (exact: they lie on a 6.25 GHz grid),
+  with CF ``scale_factor``/``add_offset`` (exact on the slot grid:
+    ``scale_factor`` = ``frequency_slot_bandwidth_hz`` / 2),
   which netCDF readers unpack to Hz;
 * the variable-length list of co-propagating channels of every sample as a CF
   contiguous ragged array (``copropagating_count`` with ``sample_dimension``).
@@ -34,7 +35,7 @@ import xarray as xr
 from optical_networking_gym import ScenarioConfig, TopologyModel
 from xarray import SerializationWarning
 
-from .aging import KIND_ATTENUATION, KIND_NOISE_FIGURE, AgingEvent
+from .aging import KIND_AMPLIFIER_REPLACEMENT, KIND_ATTENUATION, KIND_NOISE_FIGURE, AgingEvent
 from .features import BLOCKED_BY_QOT, BLOCKED_BY_RESOURCES
 from .runner import PhaseStats
 
@@ -58,17 +59,17 @@ R = ("copropagating",)
 
 SCHEMA: dict[str, VarSpec] = {
     # --- Recorded lightpaths --------------------------------------------------
-    "sample_cycle": VarSpec(S, "aging cycle of the sample", "1", "Aging cycle of the phase in which the lightpath was established (0 = beginning of life; c >= 1 = aging phase c and the capture phase after it); index into `cycle`. During an aging phase the network changes from one arrival to the next (see `aging_event`); in the other phases it is the state of `cycle`."),
+    "sample_cycle": VarSpec(S, "aging cycle of the sample", "1", "Aging cycle label of the sample's phase (index into `cycle`): 0 in beginning of life phases; c >= 1 in `aging_saturation_c` and `aging_capture_c`; during aging saturation the live network changes between arrivals (see `aging_event`); the cycle tables store only the snapshot at the end of that saturation."),
     "sample_phase": VarSpec(S, "phase of the sample", "1", "Phase of the run in which the lightpath was established (index into `phase`)."),
-    "captured": VarSpec(S, "captured sample", "1", "1 for the samples of the capture phases after their first capture_warmup_episodes episodes: a static network served by the shortest-path heuristic in steady state.", extra={"flag_values": np.array([0, 1], np.int8), "flag_meanings": "other captured"}),
-    "arrival_time": VarSpec(S, "arrival time", "time unit", "Simulation time of the request (mean holding time 10,800; mean inter-arrival time = holding time / load)."),
+    "captured": VarSpec(S, "captured sample", "1", "1 for the samples of the capture phases after their first capture_burn_in_episodes episodes: shortest-path provisioning on a static network in steady state.", extra={"flag_values": np.array([0, 1], np.int8), "flag_meanings": "other captured"}),
+    "arrival_time": VarSpec(S, "arrival time", "1", "Simulation time of the request arrival (see scenario `mean_holding_time`; mean inter-arrival time = holding time / load)."),
     "active_lightpaths": VarSpec(S, "established lightpaths", "1", "Number of lightpaths established in the network when the request arrived."),
     "request_index": VarSpec(S, "request index", "1", "Arrival index of the request in the continuous request stream of the run."),
     "sample_episode": VarSpec(S, "episode of the sample", "1", "Episode of the request (request_index // episode_length), counted from the start of the run."),
     "source": VarSpec(S, "source node", "1", "Source node of the request (index into `node`)."),
     "destination": VarSpec(S, "destination node", "1", "Destination node of the request (index into `node`)."),
     "bit_rate_gbps": VarSpec(S, "bit rate", "Gbit/s", "Requested bit rate."),
-    "path_id": VarSpec(S, "route", "1", "Route of the lightpath (index into `path`; one path record serves both directions of a node pair)."),
+    "path_id": VarSpec(S, "route", "1", "Iindex into `path` (path/link sequence in `path_nodes`/`path_links`); One record per node pair and rank serves both directions; travel direction is `route_reversed`."),
     "route_rank": VarSpec(S, "route rank", "1", "Rank of the route among the k shortest paths of the node pair (0 = shortest)."),
     "route_reversed": VarSpec(S, "route traversed backwards", "1", "1 if the source of the request is the last node of `path_nodes` of `path_id`.", extra={"flag_values": np.array([0, 1], np.int8), "flag_meanings": "forward backward"}),
     "route_length_km": VarSpec(S, "route length", "km", "Length of the route."),
@@ -77,26 +78,26 @@ SCHEMA: dict[str, VarSpec] = {
     "route_link_length_max_km": VarSpec(S, "longest link of the route", "km", "Length of the longest link of the route."),
     "route_hops": VarSpec(S, "route hops", "1", "Number of links of the route."),
     "route_spans": VarSpec(S, "route spans", "1", "Number of amplified fibre spans of the route."),
-    "route_links": VarSpec(("sample", "link"), "links of the route", "1", "1 for the links traversed by the route, 0 otherwise.", {"flag_values": np.array([0, 1], np.int8), "flag_meanings": "not_traversed traversed"}),
+    "route_links": VarSpec((*S, "link"), "links of the route", "1", "1 for the links traversed by the route, 0 otherwise.", {"flag_values": np.array([0, 1], np.int8), "flag_meanings": "not_traversed traversed"}),
     "center_frequency_hz": VarSpec(S, "centre frequency of the QoT-checked channel", "Hz", "Centre frequency of the channel whose GSNR is gsnr_db: frequency_start_hz + frequency_slot_bandwidth_hz * (slot_start + (num_slots + qot_extra_slots) / 2), qot_extra_slots being a global attribute (2: the lightpath and two guard slots; 0: the lightpath alone)."),
-    "spectral_efficiency": VarSpec(S, "spectral efficiency of the format", "bit/s/Hz", "Spectral efficiency (bits per symbol per polarisation) of the modulation format."),
+    "spectral_efficiency": VarSpec(S, "spectral efficiency of the format", "bit/s/Hz", "Spectral efficiency of the modulation format."),
     "modulation_index": VarSpec(S, "modulation format", "1", "Modulation format (index into `modulation`)."),
     "slot_start": VarSpec(S, "first frequency slot", "1", "First frequency slot of the lightpath (first fit)."),
     "num_slots": VarSpec(S, "number of frequency slots", "1", "Frequency slots of the lightpath, without the guard band."),
     "source_degree": VarSpec(S, "source degree", "1", "Number of links of the source node."),
     "destination_degree": VarSpec(S, "destination degree", "1", "Number of links of the destination node."),
     "route_free_slot_ratio_min": VarSpec(S, "minimum free-slot ratio of the route links", "1", "Minimum over the links of the route of the fraction of FREE frequency slots, before the lightpath is provisioned. Slots used by lightpaths count as occupied; guard slots count as free."),
-    "route_free_slot_ratio_max": VarSpec(S, "maximum free-slot ratio of the route links", "1", "Maximum over the links of the route of the fraction of free frequency slots, before the lightpath is provisioned."),
-    "route_free_slot_ratio_mean": VarSpec(S, "mean free-slot ratio of the route links", "1", "Mean over the links of the route of the fraction of free frequency slots, before the lightpath is provisioned."),
-    "route_free_slot_ratio_std": VarSpec(S, "standard deviation of the free-slot ratio of the route links", "1", "Population standard deviation over the links of the route of the fraction of free frequency slots, before the lightpath is provisioned."),
+    "route_free_slot_ratio_max": VarSpec(S, "maximum free-slot ratio of the route links", "1", "Maximum over the links of the route of the fraction of free frequency slots, before the lightpath is provisioned. Slots used by lightpaths count as occupied; guard slots count as free."),
+    "route_free_slot_ratio_mean": VarSpec(S, "mean free-slot ratio of the route links", "1", "Mean over the links of the route of the fraction of free frequency slots, before the lightpath is provisioned. Slots used by lightpaths count as occupied; guard slots count as free."),
+    "route_free_slot_ratio_std": VarSpec(S, "standard deviation of the free-slot ratio of the route links", "1", "Population standard deviation over the links of the route of the fraction of free frequency slots, before the lightpath is provisioned. Slots used by lightpaths count as occupied; guard slots count as free."),
     "copropagating_count": VarSpec(S, "number of co-propagating channel records", "1", "Rows of the `copropagating` table that belong to the sample (one per established lightpath and per route link it shares).", extra={"sample_dimension": "copropagating"}),
     "gsnr_db": VarSpec(S, "generalised SNR of the QoT check", "dB", "GSNR checked by the heuristic before establishment (ASE and NLI, including the cross-channel interference of the established lightpaths) for a channel starting at slot_start and num_slots + qot_extra_slots slots wide (the regression target)."),
-    "gsnr_margin_db": VarSpec(S, "GSNR margin", "dB", "gsnr_db minus the GSNR threshold of the modulation format (the 2 dB provisioning margin is not subtracted)."),
+    "gsnr_margin_db": VarSpec(S, "GSNR margin", "dB", "gsnr_db minus the modulation format GSNR threshold (the provisioning margin `qot_margin_db` is not subtracted)."),
     "snr_ase_db": VarSpec(S, "SNR of the QoT check, ASE only", "dB", "SNR of the QoT-checked channel (see gsnr_db) considering only the amplified spontaneous emission noise."),
     "snr_nli_db": VarSpec(S, "SNR of the QoT check, NLI only", "dB", "SNR of the QoT-checked channel (see gsnr_db) considering only the nonlinear interference (self- and cross-channel)."),
     "lightpath_gsnr_db": VarSpec(S, "generalised SNR of the lightpath", "dB", "GSNR of the established lightpath itself (num_slots wide, centred at frequency_start_hz + frequency_slot_bandwidth_hz * (slot_start + num_slots / 2)), as computed by the environment at establishment; equals gsnr_db when qot_extra_slots is 0."),
     # --- Co-propagating channels (contiguous ragged array) --------------------
-    "copropagating_sample": VarSpec(R, "sample of the channel record", "1", "Sample (index along `sample`) the row belongs to; rows are grouped by sample, in the order of `sample`."),
+    "copropagating_sample": VarSpec(R, "sample index", "1", "Index along `sample` of the lightpath this row belongs to. Rows are contiguous by sample (see `copropagating_count`)."),
     "copropagating_link": VarSpec(R, "link of the channel record", "1", "Link of the route on which the channel was found (index into `link`); rows follow the route from the source."),
     "copropagating_center_frequency_hz": VarSpec(R, "centre frequency of the co-propagating channel", "Hz", "Centre frequency of an established lightpath that shares the link with the sample."),
     "copropagating_num_slots": VarSpec(R, "frequency slots of the co-propagating channel", "1", "Frequency slots (without the guard band) of an established lightpath that shares the link with the sample."),
@@ -111,8 +112,8 @@ SCHEMA: dict[str, VarSpec] = {
     "span_link": VarSpec(("span",), "link of the span", "1", "Link of the span (index into `link`)."),
     "span_index_in_link": VarSpec(("span",), "position of the span in its link", "1", "Position of the span in its link (0 is the first span after the link's source)."),
     "span_length_km": VarSpec(("span",), "span length", "km", "Fibre length of the span."),
-    "span_attenuation_db_per_km": VarSpec(("cycle", "span"), "fibre attenuation", "dB/km", "Fibre loss coefficient of the span while the lightpaths of the cycle were recorded."),
-    "span_noise_figure_db": VarSpec(("cycle", "span"), "amplifier noise figure", "dB", "Noise figure of the amplifier at the end of the span while the lightpaths of the cycle were recorded."),
+    "span_attenuation_db_per_km": VarSpec(("cycle", "span"), "fibre attenuation", "dB/km", "Fibre loss coefficient after the saturation of this cycle (BoL after `bol_saturation`; cycle c after `aging_saturation_c`). Matches the live network for capture samples with `sample_cycle == cycle`; during aging saturation use `aging_event` for the per-arrival state."),    
+    "span_noise_figure_db": VarSpec(("cycle", "span"), "amplifier noise figure", "dB", "Amplifier NF after the saturation of this cycle (same snapshot rules as `span_attenuation_db_per_km`)."),
     "path_source": VarSpec(("path",), "first node of the path", "1", "First node of the path (index into `node`)."),
     "path_destination": VarSpec(("path",), "last node of the path", "1", "Last node of the path (index into `node`)."),
     "path_rank": VarSpec(("path",), "path rank", "1", "Rank among the k shortest paths of the node pair (0 = shortest)."),
@@ -123,13 +124,13 @@ SCHEMA: dict[str, VarSpec] = {
     "modulation_spectral_efficiency": VarSpec(("modulation",), "spectral efficiency", "bit/s/Hz", "Spectral efficiency of the modulation format."),
     "modulation_gsnr_threshold_db": VarSpec(("modulation",), "GSNR threshold", "dB", "Minimum GSNR of the modulation format (SD-FEC)."),
     # --- Aging log -------------------------------------------------------------
-    "aging_event_request_index": VarSpec(("aging_event",), "request index of the aging event", "1", "The network aged right before this request was served."),
+    "aging_event_request_index": VarSpec(("aging_event",), "request index of the aging event", "1", "The network aged (or was maintained) right before this request was served."),
     "aging_event_cycle": VarSpec(("aging_event",), "aging cycle of the event", "1", "Aging cycle (index into `cycle`) whose aging phase produced the event."),
-    "aging_event_kind": VarSpec(("aging_event",), "aged parameter", "1", "Parameter changed by the event.", extra={"flag_values": np.array([KIND_ATTENUATION, KIND_NOISE_FIGURE], np.int8), "flag_meanings": "fibre_attenuation amplifier_noise_figure"}),
+    "aging_event_kind": VarSpec(("aging_event",), "aged parameter", "1", "Parameter changed by the event: fibre attenuation or amplifier noise figure raised by aging, or the noise figure reset by an amplifier replacement (maintenance).", extra={"flag_values": np.array([KIND_ATTENUATION, KIND_NOISE_FIGURE, KIND_AMPLIFIER_REPLACEMENT], np.int8), "flag_meanings": "fibre_attenuation amplifier_noise_figure amplifier_replacement"}),
     "aging_event_span": VarSpec(("aging_event",), "aged span", "1", "Span changed by the event (index into `span`)."),
-    "aging_event_value_before": VarSpec(("aging_event",), "value before the event", None, "Value before the event: dB/km for fibre attenuation, dB for amplifier noise figure."),
-    "aging_event_value_after": VarSpec(("aging_event",), "value after the event", None, "Value after the event: dB/km for fibre attenuation, dB for amplifier noise figure."),
-    "aging_event_applied": VarSpec(("aging_event",), "event applied", "1", "0 when the amplifier was already at the maximum noise figure and was left unchanged.", extra={"flag_values": np.array([0, 1], np.int8), "flag_meanings": "skipped applied"}),
+    "aging_event_value_before": VarSpec(("aging_event",), "value before the event", None, "Value before the event: dB/km for fibre attenuation, dB for amplifier noise figure and amplifier replacement."),
+    "aging_event_value_after": VarSpec(("aging_event",), "value after the event", None, "Value after the event: dB/km for fibre attenuation, dB for amplifier noise figure and amplifier replacement."),
+    "aging_event_applied": VarSpec(("aging_event",), "event applied", "1", "0 only for amplifier NF aging skipped because the amplifier was already at the maximum noise figure; fibre aging and maintenance replacements are always applied.", extra={"flag_values": np.array([0, 1], np.int8), "flag_meanings": "skipped applied"}),
     # --- Phases ----------------------------------------------------------------
     "phase_kind": VarSpec(("phase",), "phase kind", None, "bol_saturation, bol_capture, aging_saturation or aging_capture."),
     "phase_cycle": VarSpec(("phase",), "aging cycle of the phase", "1", "Aging cycle of the phase (index into `cycle`)."),
@@ -142,13 +143,14 @@ SCHEMA: dict[str, VarSpec] = {
     "phase_accepted": VarSpec(("phase",), "accepted requests", "1", "Requests accepted during the phase."),
     "phase_blocked_resources": VarSpec(("phase",), "requests blocked by resources", "1", "Requests without a free spectrum block on any candidate path."),
     "phase_blocked_qot": VarSpec(("phase",), "requests blocked by QoT", "1", "Requests with a free block on some candidate path but no format meeting its GSNR threshold plus margin."),
-    "phase_aging_events": VarSpec(("phase",), "aging events of the phase", "1", "Number of aging events (each changes one fibre and, unless capped, one amplifier)."),
+    "phase_aging_steps": VarSpec(("phase",), "aging steps of the phase", "1", "Number of aging steps in the phase (each call ages one fibre and one amplifier, unless the NF raise is skipped at the cap). Each step writes two `aging_event` rows; this count is not `sizes['aging_event']`"),
+    "phase_amplifier_replacements": VarSpec(("phase",), "amplifier replacements of the phase", "1", "Number of amplifiers replaced by maintenance during the phase (0 when maintenance_interval is 0)."),
     "phase_samples": VarSpec(("phase",), "samples of the phase", "1", "Samples of the phase (every accepted lightpath)."),
-    "phase_gsnr_min_db": VarSpec(("phase",), "minimum GSNR of the accepted lightpaths", "dB", "Minimum GSNR of the lightpaths accepted during the phase."),
-    "phase_gsnr_max_db": VarSpec(("phase",), "maximum GSNR of the accepted lightpaths", "dB", "Maximum GSNR of the lightpaths accepted during the phase."),
+    "phase_gsnr_min_db": VarSpec(("phase",), "minimum GSNR of the accepted lightpaths", "dB", "Minimum `gsnr_db` among accepted requests of the phase (not `lightpath_gsnr_db`)"),
+    "phase_gsnr_max_db": VarSpec(("phase",), "maximum GSNR of the accepted lightpaths", "dB", "Maximum `gsnr_db` among accepted requests of the phase (not `lightpath_gsnr_db`)"),
     # --- Blocked requests --------------------------------------------------------
     "blocked_request_index": VarSpec(("blocked",), "request index", "1", "Arrival index of the blocked request; with request_index of the samples, every arrival of the run is in the file once."),
-    "blocked_arrival_time": VarSpec(("blocked",), "arrival time", "time unit", "Simulation time of the blocked request."),
+    "blocked_arrival_time": VarSpec(("blocked",), "arrival time", "1", "Simulation time of the blocked request."),
     "blocked_episode": VarSpec(("blocked",), "episode", "1", "Episode of the request (request_index // episode_length)."),
     "blocked_phase": VarSpec(("blocked",), "phase", "1", "Phase of the run (index into `phase`)."),
     "blocked_cycle": VarSpec(("blocked",), "aging cycle", "1", "Aging cycle (index into `cycle`)."),
@@ -166,14 +168,17 @@ COORDINATE_ATTRS: dict[str, dict[str, str]] = {
         "long_name": "span id",
         "description": "Spans of all links, link by link, from each link's source.",
     },
-    "path": {"long_name": "path id", "description": "k-shortest path records of the gym topology."},
+    "path": {
+        "long_name": "path id",
+        "description": "k-shortest path records (one direction per node pair and rank; reverse travel uses `route_reversed`).",
+    },
     "modulation": {
         "long_name": "modulation format",
         "description": "Modulation formats, from the least to the most spectrally efficient.",
     },
     "cycle": {
         "long_name": "aging cycle",
-        "description": "0 = beginning of life; c >= 1 = after the aging phase of cycle c.",
+        "description": "0 = beginning of life snapshot after `bol_saturation`; c >= 1 = snapshot afterthe aging phase of cycle c `aging_saturation_c`. Index for span_* tables; see sample_cycle.",
     },
     "phase": {
         "long_name": "phase of the run",
@@ -376,7 +381,8 @@ def build_dataset(run: RunRecord) -> xr.Dataset:
         "accepted",
         "blocked_resources",
         "blocked_qot",
-        "aging_events",
+        "aging_steps",
+        "amplifier_replacements",
         "samples",
     ):
         variables[f"phase_{name}"] = _variable(

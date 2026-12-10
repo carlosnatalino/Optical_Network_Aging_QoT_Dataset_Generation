@@ -1,9 +1,9 @@
-"""QoT datasets of an aging optical network (TNSM 2026 domain-shift study)."""
+"""QoT datasets of an aging optical network."""
 
 from importlib.metadata import PackageNotFoundError, version
 
 try:
-    __version__ = version("tnsm-domainshift")
+    __version__ = version("qot-aging")
 except PackageNotFoundError:  # pragma: no cover - source tree without installation
     __version__ = "0+unknown"
 
