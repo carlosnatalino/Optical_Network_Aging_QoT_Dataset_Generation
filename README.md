@@ -1,6 +1,6 @@
-# QoT dataset for concept drift in aging optical network
+# QoT optical network aging dataset generation
 
-Tool to generate QoT datasets for for lightpath provisioning under network aging. 
+Tool to generate QoT datasets for lightpath provisioning under network aging. 
 Fibre loss and amplifier noise figures increase over the network lifetime.
 Each run serves a continuous stream of lightpath requests:
 
@@ -8,7 +8,8 @@ Each run serves a continuous stream of lightpath requests:
 - during and after successive aging phases, when fibre loss and amplifier noise figure rise on random spans.
 
 Every established lightpath is recorded with its features and GSNR, for studying QoT estimation under concept drift. 
-The simulator is [optical-networking-gym](https://github.com/carlosnatalino/optical-networking-gym).
+The simulator is [optical-networking-gym](https://github.com/carlosnatalino/optical-networking-gym) [1].
+The generated dataset was used to run simulations in [2].
 
 ## Setup
 
@@ -102,7 +103,7 @@ then uniform span of that link; both draws may hit the same span):
 
 - Fibre loss: total loss raised by U(`aging_attenuation_increase_db`) dB (default 0.01–0.05).
 - Amplifier NF: raised by U(`aging_noise_figure_increase_db`) dB (default 0.02–0.05),
-  up to `aging_max_noise_figure_db` (default 5.5); amplifiers already at the maximum are skipped.
+up to `aging_max_noise_figure_db` (default 5.5); amplifiers already at the maximum are skipped.
 
 Aging accumulates over the cycles; capture phases do not age the network.
 
@@ -141,8 +142,9 @@ Pass flags to `qot-aging calibrate`. Phases:
 1. BoL saturation;
 2. one measured BoL phase (cycle 0);
 3. `-acyc` cycles of `-asat` episodes aging every `-ai` arrivals
+
    (with `-mi`, worn amplifiers are replaced; CSV column `amplifier_replacements`).
-   There is no capture phase (unlike `generate`).
+     There is no capture phase (unlike `generate`).
 
 Writes a table to `data/calibration/` (stem encodes topology, load, episode length,
 `ai`, optional `mi`, and seed). Cheap probe (short phases, many cycles):
@@ -158,6 +160,7 @@ Sweep load, topology, or aging rate by changing `-l`, `-t`, and `-ai`.
 CLI flags: `uv run qot-aging calibrate --help`; parameters: `src/qot_aging/config.py`.
 
 In the created table:
+
 - `blocking_ratio` is the ratio of blocked requests to arrivals in each cycle.
 - `av_blocking_rate` is the mean, over the arrivals of the cycle, of the running blocking rate of the episode.
 - `aging_steps` / `aging_steps_cumulative` count aging steps.
@@ -177,11 +180,8 @@ Open a file with `xarray.open_dataset(path)`. Everything is in the file:
 |---|---|
 | `sample` | Every accepted lightpath of the run, in time order, recorded right before it was provisioned. See the variables below. |
 | `blocked` | Every blocked request: request index, arrival time, episode, phase, cycle, endpoints, bit rate, reason (resources or QoT), established lightpaths. Together with the samples, every arrival is in the file once. |
-| `copropagating` | 
-For each sample: one row per established lightpath on each link of the route (links from the source). A lightpath on several hops appears several times.
-Slice with `copropagating_count` / `qot_aging.dataset.copropagating_offsets`. |
-| `cycle` | 
-Frozen span state after each saturation (`span_attenuation_db_per_km`, `span_noise_figure_db`): cycle 0 = BoL, cycle c ≥ 1 = after aging saturation c. Use for capture / BoL samples (`sel(cycle=sample_cycle)`). Not a per-arrival history — during aging saturation, rebuild state from `aging_event` up to `request_index`. |
+| `copropagating` | For each sample: one row per established lightpath on each link of the route (links from the source). A lightpath on several hops appears several times. Slice with `copropagating_count` / `qot_aging.dataset.copropagating_offsets`. |
+| `cycle` |  Frozen span state after each saturation (`span_attenuation_db_per_km`, `span_noise_figure_db`): cycle 0 = BoL, cycle c ≥ 1 = after aging saturation c. Use for capture / BoL samples (`sel(cycle=sample_cycle)`). Not a per-arrival history — during aging saturation, rebuild state from `aging_event` up to `request_index`. |
 | `node`, `link`, `span`, `path`, `modulation` | The network: degrees and coordinates; link endpoints, length and spans; span lengths; the k-shortest paths (nodes and links); format efficiency and threshold. |
 | `aging_event` | Every aging event: request index, cycle, kind (fibre loss, amplifier NF, or amplifier replacement by maintenance), span, value before and after, and whether it was applied (`applied` is false only for skipped NF aging at the cap; maintenance logs one row per replaced amplifier.). |
 | `phase` | Every phase of the run: kind, cycle, heuristic, arrivals, accepted, blocked by resources and by QoT, aging events, amplifier replacements, samples, GSNR range. |
@@ -210,7 +210,7 @@ Variables of the `sample` dimension:
 
 Start with `notebooks/quickstart_dataset.ipynb`: open a file, list the tables, pick one accepted lightpath, follow its route and co-propagating channels.
 
-`notebooks/explore_dataset.ipynb` is the full tour (variable catalog; per-cycle blocking, GSNR and modulation format stats as in the JOCN 2024 gym paper; physical-layer views; time series; BoL → aged domain shift; calibration overview). Figures from
+`notebooks/explore_dataset.ipynb` is the full tour (variable catalog; per-cycle blocking, GSNR and modulation format stats as in the JOCN 2024 gym paper [1]; physical-layer views; time series; BoL -> aged network; calibration overview). Figures from
 that notebook go to `data/figures/<dataset>/`.
 
 ```bash
@@ -274,3 +274,9 @@ uv run --group notebook jupyter nbconvert \
   --ClearOutputPreprocessor.enabled=True \
   --inplace notebooks/quickstart_dataset.ipynb notebooks/explore_dataset.ipynb
 ```
+
+## References
+
+[1] C. Natalino et al., "Optical Networking Gym: an open-source toolkit for resource assignment problems in optical networks," in Journal of Optical Communications and Networking, vol. 16, no. 12, pp. G40-G51, December 2024, doi: 10.1364/JOCN.532850. 
+
+[2] P. Lechowicz, C. Natalino and P. Monti, "Addressing Domain Shift with Sequential Transfer Learning and Residual Compensation for QoT Estimation in Optical Networks," in IEEE Transactions on Network and Service Management, doi: 10.1109/TNSM.2026.3760057

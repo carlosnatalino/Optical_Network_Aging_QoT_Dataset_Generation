@@ -15,7 +15,7 @@ DESCRIPTION.md     Zenodo abstract text
 LICENSE            Creative Commons Attribution 4.0 International
 ```
 
-Topologies and loads (SNDlib [3], loaded via optical-networking-gym):
+Topologies and loads (SNDlib [1], loaded via optical-networking-gym):
 
 - Nobel-EU (28 nodes, 41 links): 60 / 100 / 140 Erlang
 - Germany50 (50 nodes, 88 links): 400 / 450 / 500 Erlang
@@ -76,15 +76,43 @@ For concept-drift studies, compare BoL and aged samples with `captured == 1`.
 
 ## Provenance
 
-- Generator: GitHub repository for `qot-aging` (commit TODO: replace with SHA).
 - Simulator: [optical-networking-gym](https://github.com/carlosnatalino/optical-networking-gym), pinned to `faa6f98`.
 - Physical layer: gym `jocn_benchmark` preset (closed-form GN model with EGN correction).
 
+## Citing this dataset
+
+Use case originates from this paper: 
+
+> P. Lechowicz, C. Natalino and P. Monti, "Addressing Domain Shift with Sequential Transfer Learning and Residual Compensation for QoT Estimation in Optical Networks," in IEEE Transactions on Network and Service Management, doi: 10.1109/TNSM.2026.3760057. Authors version: 
+
+```bibtex
+@ARTICLE{2026_Lechowicz_AdressingDomainShift,
+  author={Lechowicz, Piotr and Natalino, Carlos and Monti, Paolo},
+  journal={IEEE Transactions on Network and Service Management}, 
+  title={Addressing Domain Shift with Sequential Transfer Learning and Residual Compensation for QoT Estimation in Optical Networks}, 
+  year={2026},
+  doi={10.1109/TNSM.2026.3760057}}
+```
+
+Tool used to generate the dataset:
+
+> C. Natalino et al., "Optical Networking Gym: an open-source toolkit for resource assignment problems in optical networks," *J. Opt. Commun. Netw.*, vol. 16, no. 12, pp. G40-G51, Dec. 2024, doi: 10.1364/JOCN.532850. Author version: 
+
+```bibtex
+@ARTICLE{2024_Natalino_OpticalNetworkingGym,
+  author={Natalino, Carlos and Magalhaes, Talles and Arpanaei, Farhad and Lobato, Fabricio R. L. and Costa, Joao C. W. A. and Hernandez, Jose Alberto and Monti, Paolo},
+  journal={Journal of Optical Communications and Networking}, 
+  title={Optical Networking Gym: an open-source toolkit for resource assignment problems in optical networks}, 
+  year={2024},
+  volume={16},
+  number={12},
+  pages={G40-G51},
+  doi={10.1364/JOCN.532850}}
+```
+
 ## Related publications
 
-1. C. Natalino et al., "Optical Networking Gym: an open-source toolkit for resource assignment problems in optical networks," *J. Opt. Commun. Netw.*, vol. 16, no. 12, pp. G40-G51, Dec. 2024, doi: 10.1364/JOCN.532850.
-2. P. Lechowicz, C. Natalino, and P. Monti, "Addressing domain shift with sequential transfer learning and residual compensation for QoT estimation in optical networks," *IEEE Trans. Netw. Service Manag.*, doi: 10.1109/TNSM.2026.3760057.
-3. S. Orlowski, M. Pioro, A. Tomaszewski, and R. Wessaly, "SNDlib 1.0--Survivable Network Design Library," *Networks*, vol. 55, no. 3, pp. 276-286, 2010, doi: 10.1002/net.20371.
+[1] S. Orlowski, M. Pioro, A. Tomaszewski, and R. Wessaly, "SNDlib 1.0--Survivable Network Design Library," *Networks*, vol. 55, no. 3, pp. 276-286, 2010, doi: 10.1002/net.20371.
 
 ## License
 
