@@ -6,14 +6,20 @@ Each `.nc` file holds one continuous stream of lightpath requests: BoL saturatio
 
 ## Layout
 
+
+
 ```text
-tnsm_2026_short/   short load matrix (aging_cycles = 1, maintenance off)
-tnsm_2026_long/    long campaign (aging_cycles = 40, maintenance_interval = 1000)
-                   plus varying aging-rate at nobel-eu load 100 (ai80 / ai120)
+*.nc               netCDF-4 runs (see campaigns below)
 README.md          this file
 DESCRIPTION.md     Zenodo abstract text
 LICENSE            Creative Commons Attribution 4.0 International
+SHA256SUMS         checksums of the .nc files
 ```
+
+Campaigns:
+
+- Short load matrix: `aging_cycles = 1`, maintenance off (`_c1_`, no `_mi...`), e.g. `nobel-eu_140_10_200_50_200_ai100_c1_seed0.nc`
+- Long campaign: `aging_cycles = 40`, `maintenance_interval = 1000` (`_mi1000_c40_`), plus aging-rate variants at nobel-eu load 100 (`ai80` / `ai120`)
 
 Topologies and loads (SNDlib [1], loaded via optical-networking-gym):
 
@@ -46,7 +52,7 @@ Short-campaign files omit `_mi...` (maintenance off), e.g. `nobel-eu_140_10_200_
 ```python
 import xarray as xr
 
-ds = xr.open_dataset("tnsm_2026_long/nobel-eu_140_10_200_50_200_ai100_mi1000_c40_seed0.nc")
+ds = xr.open_dataset("nobel-eu_140_10_200_50_200_ai100_mi1000_c40_seed0.nc")
 # Steady-state BoL and aged capture samples (skip burn-in):
 steady = ds.sel(sample=ds.captured == 1)
 ```
@@ -83,7 +89,7 @@ For concept-drift studies, compare BoL and aged samples with `captured == 1`.
 
 Use case originates from this paper: 
 
-> P. Lechowicz, C. Natalino and P. Monti, "Addressing Domain Shift with Sequential Transfer Learning and Residual Compensation for QoT Estimation in Optical Networks," in IEEE Transactions on Network and Service Management, doi: 10.1109/TNSM.2026.3760057. Authors version: 
+> P. Lechowicz, C. Natalino and P. Monti, "Addressing Domain Shift with Sequential Transfer Learning and Residual Compensation for QoT Estimation in Optical Networks," in IEEE Transactions on Network and Service Management, doi: 10.1109/TNSM.2026.3760057. [Author's version](https://research.chalmers.se/publication/555563/file/555563_Fulltext.pdf)
 
 ```bibtex
 @ARTICLE{2026_Lechowicz_AdressingDomainShift,
@@ -96,7 +102,7 @@ Use case originates from this paper:
 
 Tool used to generate the dataset:
 
-> C. Natalino et al., "Optical Networking Gym: an open-source toolkit for resource assignment problems in optical networks," *J. Opt. Commun. Netw.*, vol. 16, no. 12, pp. G40-G51, Dec. 2024, doi: 10.1364/JOCN.532850. Author version: 
+> C. Natalino et al., "Optical Networking Gym: an open-source toolkit for resource assignment problems in optical networks," *J. Opt. Commun. Netw.*, vol. 16, no. 12, pp. G40-G51, Dec. 2024, doi: 10.1364/JOCN.532850. [Author's version](https://research.chalmers.se/publication/543769/file/543769_Fulltext.pdf)
 
 ```bibtex
 @ARTICLE{2024_Natalino_OpticalNetworkingGym,

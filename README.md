@@ -11,6 +11,8 @@ Every established lightpath is recorded with its features and GSNR, for studying
 The simulator is [optical-networking-gym](https://github.com/carlosnatalino/optical-networking-gym) [1].
 The generated dataset was used to run simulations in [2].
 
+Published datasets: [10.5281/zenodo.25054705](https://doi.org/10.5281/zenodo.25054705).
+
 ## Setup
 
 Requires [uv](https://docs.astral.sh/uv/) and a C compiler (the gym builds Cython extensions). 
@@ -109,7 +111,7 @@ Aging accumulates over the cycles; capture phases do not age the network.
 
 Each such step is stored as two `aging_event` rows (fibre and amplifier; NF may be skipped at the cap).
 
-**Amplifier maintenance (optional; `maintenance_interval: 0` disables it).**
+**Amplifier maintenance (optional;** `maintenance_interval: 0` **disables it).**
 With `maintenance_interval: N` (`-mi N`), at every arrival of an aging saturation phase whose request index is a multiple of `N`, every amplifier whose noise figure is at least `maintenance_noise_figure_threshold_db` (default 5.5 dB) is replaced by a new one at `maintenance_replacement_noise_figure_db` (default 4.5 dB, the `jocn_benchmark` BoL NF). 
 This resets the amplifier aging. Fibre loss is never repaired, so it keeps accumulating over the cycles. Aging and maintenance use separate intervals; when both fire on the same arrival, aging runs first, then maintenance. 
 It does not run in capture phases, which stay static.
@@ -144,7 +146,7 @@ Pass flags to `qot-aging calibrate`. Phases:
 3. `-acyc` cycles of `-asat` episodes aging every `-ai` arrivals
 
    (with `-mi`, worn amplifiers are replaced; CSV column `amplifier_replacements`).
-     There is no capture phase (unlike `generate`).
+      There is no capture phase (unlike `generate`).
 
 Writes a table to `data/calibration/` (stem encodes topology, load, episode length,
 `ai`, optional `mi`, and seed). Cheap probe (short phases, many cycles):
@@ -200,7 +202,7 @@ Variables of the `sample` dimension:
 
 **File format.**
 
-- netCDF-4 (HDF5) through h5netcdf, with CF-1.11 and ACDD-1.3 metadata. It is one file, readable by xarray, the netCDF tools, MATLAB, R and Julia.
+- netCDF-4 (HDF5) through h5netcdf, with CF-1.11 and ACDD-1.3 metadata.data It is one file, readable by xarray, the netCDF tools, MATLAB, R and Julia.
 - Deflate level 5 with byte shuffle. This is the only compression every netCDF-4/HDF5 reader supports without plugins.
 - The smallest exact integer types. int8 flags stand in for booleans; enums use CF `flag_values` / `flag_meanings`.
 - `copropagating` is stored as a CF contiguous ragged array keyed by `copropagating_count`.
